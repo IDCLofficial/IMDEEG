@@ -5,7 +5,7 @@ import pg from "pg";
 
 const { Client } = pg;
 
-const url = process.env.NEXT_PUBLIC_DATABASE_URL;
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 
 if (!url) {
 	console.error("DATABASE_URL is not set. Add it to .env.local first.");
