@@ -35,7 +35,9 @@
 		"remark-gfm": "^4.0.1",
 		"resend": "^6.38.1",
 		"xlsx": "^0.18.5",
-		"zod": "^4.6.7"
+		"zod": "^4.6.7",
+		"@supabase/supabase-js": "^2.0.0",
+    	"pg": "^8.0.0"
 	},
 	"devDependencies": {
 		"@eslint/eslintrc": "^3",
@@ -48,7 +50,9 @@
 		"eslint": "^9",
 		"eslint-config-next": "15.4.1",
 		"tailwindcss": "^4",
-		"typescript": "^5"
+		"typescript": "^5",
+		"@types/pg": "^8.0.0",
+		"tsx": "^4.0.0"
 	},
 	"allowScripts": {
 		"@tailwindcss/oxide@4.1.11": true,
