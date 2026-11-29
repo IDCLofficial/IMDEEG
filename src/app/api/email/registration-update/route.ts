@@ -181,15 +181,88 @@ function emailPayload(row: RecipientRow, config: BroadcastConfig, siteUrl: strin
 	};
 }
 
+
 async function totalRecipients() {
 	const db = getDb();
-	const rows = await db`
+	const result = await db.query(`
 		SELECT count(*)::int AS total
 		FROM registrations
 		WHERE btrim(email) <> ''
-	`;
-	return Number(rows[0]?.total ?? 0);
+	`);
+	return Number(result.rows[0]?.total ?? 0);
 }
+
+async function pendingRecipients() {
+	const db = getDb();
+	const result = await db.query(`
+		SELECT count(*)::int AS pending
+		FROM registrations
+		WHERE btrim(email) <> ''
+		AND completed_registration = FALSE
+	`);
+	return Number(result.rows[0]?.pending ?? 0);
+}
+
+async function alreadyEmailedRecipients() {
+	const db = getDb();
+	const result = await db.query(`
+		SELECT count(*)::int AS already_emailed
+		FROM registrations
+		WHERE btrim(email) <> ''
+		AND email_confirmed = TRUE
+	`);
+	return Number(result.rows[0]?.already_emailed ?? 0);
+}
+
+async function completedRecipients() {
+	const db = getDb();
+	const result = await db.query(`
+		SELECT count(*)::int AS completed
+		FROM registrations
+		WHERE btrim(email) <> ''
+		AND completed_registration = TRUE
+	`);
+	return Number(result.rows[0]?.completed ?? 0);
+}
+
+async function audienceRecipients(audience: Audience) {
+	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
+	const db = getDb();
+
+	const result = await db.query(
+		`
+			SELECT count(*)::int AS total
+			FROM registrations
+			WHERE btrim(email) <> ''
+			AND ($1::boolean OR completed_registration = FALSE)
+			AND ($2::boolean OR email_confirmed = FALSE)
+		`,
+		[includeCompleted, !onlyUnsent],
+	);
+
+	return Number(result.rows[0]?.total ?? 0);
+}
+
+async function countRemaining(cursor: Cursor, audience: Audience) {
+	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
+	const db = getDb();
+
+	const result = await db.query(
+		`
+			SELECT count(*)::int AS remaining
+			FROM registrations
+			WHERE btrim(email) <> ''
+			AND ($1::boolean OR completed_registration = FALSE)
+			AND ($2::boolean OR email_confirmed = FALSE)
+			AND (created_at, id) > ($3::timestamptz, $4::uuid)
+		`,
+		[includeCompleted, !onlyUnsent, cursor.createdAt, cursor.id],
+	);
+
+	return Number(result.rows[0]?.remaining ?? 0);
+}
+
+
 
 /**
  * Campaign audience: every record that has not completed the current
@@ -200,65 +273,6 @@ async function totalRecipients() {
  * the same rows. Repeated reminders are intentional: people leave the audience
  * by completing their registration, not by receiving an email.
  */
-async function pendingRecipients() {
-	const db = getDb();
-	const rows = await db`
-		SELECT count(*)::int AS pending
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND completed_registration = FALSE
-	`;
-	return Number(rows[0]?.pending ?? 0);
-}
-
-async function alreadyEmailedRecipients() {
-	const db = getDb();
-	const rows = await db`
-		SELECT count(*)::int AS already_emailed
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND email_confirmed = TRUE
-	`;
-	return Number(rows[0]?.already_emailed ?? 0);
-}
-
-async function completedRecipients() {
-	const db = getDb();
-	const rows = await db`
-		SELECT count(*)::int AS completed
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND completed_registration = TRUE
-	`;
-	return Number(rows[0]?.completed ?? 0);
-}
-
-async function audienceRecipients(audience: Audience) {
-	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
-	const db = getDb();
-	const rows = await db`
-		SELECT count(*)::int AS total
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND (${includeCompleted} OR completed_registration = FALSE)
-		AND (${!onlyUnsent} OR email_confirmed = FALSE)
-	`;
-	return Number(rows[0]?.total ?? 0);
-}
-
-async function countRemaining(cursor: Cursor, audience: Audience) {
-	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
-	const db = getDb();
-	const rows = await db`
-		SELECT count(*)::int AS remaining
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND (${includeCompleted} OR completed_registration = FALSE)
-		AND (${!onlyUnsent} OR email_confirmed = FALSE)
-		AND (created_at, id) > (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)
-	`;
-	return Number(rows[0]?.remaining ?? 0);
-}
 
 async function nextRecipients(
 	limit: number,
@@ -268,29 +282,46 @@ async function nextRecipients(
 	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
 	const db = getDb();
 
-	if (cursor) {
-		return (await db`
-			SELECT id, full_name, email, selected_center, created_at
-			FROM registrations
-			WHERE btrim(email) <> ''
-			AND (${includeCompleted} OR completed_registration = FALSE)
-			AND (${!onlyUnsent} OR email_confirmed = FALSE)
-			AND (created_at, id) > (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)
-			ORDER BY created_at, id
-			LIMIT ${limit}
-		`) as RecipientRow[];
-	}
-
-	return (await db`
+	const baseQuery = `
 		SELECT id, full_name, email, selected_center, created_at
 		FROM registrations
 		WHERE btrim(email) <> ''
-		AND (${includeCompleted} OR completed_registration = FALSE)
-		AND (${!onlyUnsent} OR email_confirmed = FALSE)
-		ORDER BY created_at, id
-		LIMIT ${limit}
-	`) as RecipientRow[];
+		AND ($1::boolean OR completed_registration = FALSE)
+		AND ($2::boolean OR email_confirmed = FALSE)
+	`;
+
+	if (cursor) {
+		const result = await db.query<RecipientRow>(
+			`
+				${baseQuery}
+				AND (created_at, id) > ($3::timestamptz, $4::uuid)
+				ORDER BY created_at, id
+				LIMIT $5
+			`,
+			[
+				includeCompleted,
+				!onlyUnsent,
+				cursor.createdAt,
+				cursor.id,
+				limit,
+			],
+		);
+
+		return result.rows;
+	}
+
+	const result = await db.query<RecipientRow>(
+		`
+			${baseQuery}
+			ORDER BY created_at, id
+			LIMIT $3
+		`,
+		[includeCompleted, !onlyUnsent, limit],
+	);
+
+	return result.rows;
 }
+
 
 async function previewResponse(
 	config: BroadcastConfig,
@@ -298,6 +329,7 @@ async function previewResponse(
 ) {
 	const db = getDb();
 	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
+
 	const [total, pending, alreadyEmailed, completed, audienceCount] =
 		await Promise.all([
 			totalRecipients(),
@@ -306,15 +338,21 @@ async function previewResponse(
 			completedRecipients(),
 			audienceRecipients(audience),
 		]);
-	const sampleRows = (await db`
-		SELECT id, full_name, email, selected_center, created_at
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND (${includeCompleted} OR completed_registration = FALSE)
-		AND (${!onlyUnsent} OR email_confirmed = FALSE)
-		ORDER BY created_at, id
-		LIMIT 3
-	`) as unknown as RecipientRow[];
+
+	const sampleResult = await db.query<RecipientRow>(
+		`
+			SELECT id, full_name, email, selected_center, created_at
+			FROM registrations
+			WHERE btrim(email) <> ''
+			AND ($1::boolean OR completed_registration = FALSE)
+			AND ($2::boolean OR email_confirmed = FALSE)
+			ORDER BY created_at, id
+			LIMIT 3
+		`,
+		[includeCompleted, !onlyUnsent],
+	);
+
+	const sampleRows = sampleResult.rows;
 
 	return {
 		ok: true,
@@ -334,6 +372,7 @@ async function previewResponse(
 		})),
 	};
 }
+
 
 async function sendBatch(
 	resend: Resend,
@@ -372,33 +411,44 @@ async function sendTest(
 		);
 	}
 
-	const db = getDb();
-	const registrationId =
-		typeof body.registrationId === "string" ? body.registrationId : "";
-	let rows: RecipientRow[] = [];
+	
+const db = getDb();
+const registrationId =
+	typeof body.registrationId === "string" ? body.registrationId : "";
 
-	if (registrationId) {
-		if (!UUID_PATTERN.test(registrationId)) {
-			return NextResponse.json(
-				{ ok: false, message: "Invalid registration id." },
-				{ status: 400 },
-			);
-		}
-		rows = (await db`
-			SELECT id, full_name, email, selected_center, created_at
-			FROM registrations
-			WHERE id = ${registrationId}::uuid
-			LIMIT 1
-		`) as RecipientRow[];
-	} else {
-		rows = (await db`
-			SELECT id, full_name, email, selected_center, created_at
-			FROM registrations
-			WHERE btrim(email) <> ''
-			ORDER BY created_at, id
-			LIMIT 1
-		`) as RecipientRow[];
+let rows: RecipientRow[] = [];
+
+if (registrationId) {
+	if (!UUID_PATTERN.test(registrationId)) {
+		return NextResponse.json(
+			{ ok: false, message: "Invalid registration id." },
+			{ status: 400 },
+		);
 	}
+
+	const result = await db.query<RecipientRow>(
+		`
+			SELECT id, full_name, email, selected_center, created_at
+			FROM registrations
+			WHERE id = $1::uuid
+			LIMIT 1
+		`,
+		[registrationId],
+	);
+
+	rows = result.rows;
+} else {
+	const result = await db.query<RecipientRow>(`
+		SELECT id, full_name, email, selected_center, created_at
+		FROM registrations
+		WHERE btrim(email) <> ''
+		ORDER BY created_at, id
+		LIMIT 1
+	`);
+
+	rows = result.rows;
+}
+
 
 	const sample = rows[0];
 	if (!sample) {
@@ -540,22 +590,27 @@ async function sendChunk(
 				.filter((_row, rowIndex) => !failedIndexes.has(rowIndex))
 				.map((row) => row.id);
 
-			if (successfulIds.length > 0) {
-				try {
-					// Audit trail only: this flag is not part of the audience
-					// filter, so it never removes anyone from a later run.
-					await db`
-						UPDATE registrations
-						SET email_confirmed = TRUE
-						WHERE id = ANY(${successfulIds}::uuid[])
-					`;
-				} catch (error) {
-					console.error(
-						"Could not mark broadcast recipients as email_confirmed:",
-						error,
-					);
-				}
-			}
+			
+if (successfulIds.length > 0) {
+	try {
+		// Audit trail only: this flag is not part of the audience
+		// filter, so it never removes anyone from a later run.
+		await db.query(
+			`
+				UPDATE registrations
+				SET email_confirmed = TRUE
+				WHERE id = ANY($1::uuid[])
+			`,
+			[successfulIds],
+		);
+	} catch (error) {
+		console.error(
+			"Could not mark broadcast recipients as email_confirmed:",
+			error,
+		);
+	}
+}
+
 
 			lastCompleted = last;
 		} catch (error) {
