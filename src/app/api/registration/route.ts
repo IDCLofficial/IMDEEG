@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 
@@ -22,83 +23,92 @@ export async function GET(req: Request) {
 
 		const db = getDb();
 
-		let results;
+		let result;
 
 		// Search using both email and phone
 		if (email && phone) {
-			results = await db`
-                SELECT *
-                FROM registrations
-                WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(${email}))
-                AND (
-                    CASE
-                        WHEN regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE '234%'
-                        THEN '0' || SUBSTRING(
-                            regexp_replace(phone_number, '[^0-9]', '', 'g')
-                            FROM 4
-                        )
-                        ELSE regexp_replace(phone_number, '[^0-9]', '', 'g')
-                    END
-                ) = (
-                    CASE
-                        WHEN regexp_replace(${phone}, '[^0-9]', '', 'g') LIKE '234%'
-                        THEN '0' || SUBSTRING(
-                            regexp_replace(${phone}, '[^0-9]', '', 'g')
-                            FROM 4
-                        )
-                        ELSE regexp_replace(${phone}, '[^0-9]', '', 'g')
-                    END
-                )
-                LIMIT 1
-            `;
+			result = await db.query(
+				`
+					SELECT *
+					FROM registrations
+					WHERE LOWER(BTRIM(email)) = LOWER(BTRIM($1))
+					AND (
+						CASE
+							WHEN regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE '234%'
+							THEN '0' || SUBSTRING(
+								regexp_replace(phone_number, '[^0-9]', '', 'g')
+								FROM 4
+							)
+							ELSE regexp_replace(phone_number, '[^0-9]', '', 'g')
+						END
+					) = (
+						CASE
+							WHEN regexp_replace($2, '[^0-9]', '', 'g') LIKE '234%'
+							THEN '0' || SUBSTRING(
+								regexp_replace($2, '[^0-9]', '', 'g')
+								FROM 4
+							)
+							ELSE regexp_replace($2, '[^0-9]', '', 'g')
+						END
+					)
+					LIMIT 1
+				`,
+				[email, phone],
+			);
 		}
 
 		// Search using email only
 		else if (email) {
-			results = await db`
-                SELECT *
-                FROM registrations
-                WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(${email}))
-                LIMIT 1
-            `;
+			result = await db.query(
+				`
+					SELECT *
+					FROM registrations
+					WHERE LOWER(BTRIM(email)) = LOWER(BTRIM($1))
+					LIMIT 1
+				`,
+				[email],
+			);
 		}
 
 		// Search using phone only
 		else {
-			results = await db`
-                SELECT *
-                FROM registrations
-                WHERE (
-                    CASE
-                        WHEN regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE '234%'
-                        THEN '0' || SUBSTRING(
-                            regexp_replace(phone_number, '[^0-9]', '', 'g')
-                            FROM 4
-                        )
-                        ELSE regexp_replace(phone_number, '[^0-9]', '', 'g')
-                    END
-                ) = (
-                    CASE
-                        WHEN regexp_replace(${phone}, '[^0-9]', '', 'g') LIKE '234%'
-                        THEN '0' || SUBSTRING(
-                            regexp_replace(${phone}, '[^0-9]', '', 'g')
-                            FROM 4
-                        )
-                        ELSE regexp_replace(${phone}, '[^0-9]', '', 'g')
-                    END
-                )
-                LIMIT 1
-            `;
+			result = await db.query(
+				`
+					SELECT *
+					FROM registrations
+					WHERE (
+						CASE
+							WHEN regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE '234%'
+							THEN '0' || SUBSTRING(
+								regexp_replace(phone_number, '[^0-9]', '', 'g')
+								FROM 4
+							)
+							ELSE regexp_replace(phone_number, '[^0-9]', '', 'g')
+						END
+					) = (
+						CASE
+							WHEN regexp_replace($1, '[^0-9]', '', 'g') LIKE '234%'
+							THEN '0' || SUBSTRING(
+								regexp_replace($1, '[^0-9]', '', 'g')
+								FROM 4
+							)
+							ELSE regexp_replace($1, '[^0-9]', '', 'g')
+						END
+					)
+					LIMIT 1
+				`,
+				[phone],
+			);
 		}
 
-		if (results.length === 0) {
+		if (result.rows.length === 0) {
 			return NextResponse.json({
 				ok: true,
 				found: false,
 			});
 		}
 
-		const registration = results[0];
+		const registration = result.rows[0];
 
 		return NextResponse.json({
 			ok: true,

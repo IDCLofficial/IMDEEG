@@ -1,6 +1,11 @@
+
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { ALL_COURSES, DISABILITY_COURSES, LEGACY_COURSES } from "@/lib/constants";
+import {
+	ALL_COURSES,
+	DISABILITY_COURSES,
+	LEGACY_COURSES,
+} from "@/lib/constants";
 import { registrationSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -29,21 +34,28 @@ export async function GET(
 
 	try {
 		const db = getDb();
-		const rows = await db`
-			SELECT
-				id, full_name, phone_number, email, gender, age_bracket, marital_status,
-				state_of_origin, nin, imssbn, local_government, town, ward, polling_unit,
-				residential_address, selected_course, selected_center, time_frame,
-				has_disability, disability_type, bank_name, account_number,
-				highest_qualification, course_of_study, institution, digital_skills,
-				nok_name, nok_phone, nok_nin, nok_relationship, status, created_at,
-				email_confirmed, completed_registration
-			FROM registrations
-			WHERE id = ${id}::uuid
-			LIMIT 1
-		`;
 
-		const row = rows[0];
+		const result = await db.query(
+			`
+			SELECT
+				id, full_name, phone_number, email, gender, age_bracket,
+				marital_status, state_of_origin, nin, imssbn,
+				local_government, town, ward, polling_unit,
+				residential_address, selected_course, selected_center,
+				time_frame, has_disability, disability_type,
+				bank_name, account_number, highest_qualification,
+				course_of_study, institution, digital_skills,
+				nok_name, nok_phone, nok_nin, nok_relationship,
+				status, created_at, email_confirmed, completed_registration
+			FROM registrations
+			WHERE id = $1::uuid
+			LIMIT 1
+			`,
+			[id],
+		);
+
+		const row = result.rows[0];
+
 		if (!row) {
 			return NextResponse.json(
 				{ ok: false, message: "Registration not found." },
@@ -92,6 +104,7 @@ export async function GET(
 		});
 	} catch (error) {
 		console.error("Error loading registration:", error);
+
 		return NextResponse.json(
 			{ ok: false, message: "Failed to load this registration." },
 			{ status: 500 },
@@ -113,6 +126,7 @@ export async function PATCH(
 	}
 
 	let body: unknown;
+
 	try {
 		body = await req.json();
 	} catch {
@@ -130,14 +144,16 @@ export async function PATCH(
 	}
 
 	const input = body as Record<string, unknown>;
-	const selectedCourse =
-		typeof input.selectedCourse === "string" ? input.selectedCourse.trim() : "";
-	const isLegacyCourse = (LEGACY_COURSES as readonly string[]).includes(
-		selectedCourse,
-	);
 
-	// Legacy course names are no longer in the public course list. Swap in a
-	// valid course only for validation, then save the learner's original value.
+	const selectedCourse =
+		typeof input.selectedCourse === "string"
+			? input.selectedCourse.trim()
+			: "";
+
+	const isLegacyCourse = (
+		LEGACY_COURSES as readonly string[]
+	).includes(selectedCourse);
+
 	const validationCourse = isLegacyCourse
 		? input.hasDisability === "Yes"
 			? DISABILITY_COURSES[0]
@@ -157,47 +173,85 @@ export async function PATCH(
 	}
 
 	const d = parsed.data;
-	const courseToSave = isLegacyCourse ? selectedCourse : d.selectedCourse;
+	const courseToSave = isLegacyCourse
+		? selectedCourse
+		: d.selectedCourse;
 
 	try {
 		const db = getDb();
-		const rows = await db`
-			UPDATE registrations SET
-				full_name = ${d.fullName},
-				phone_number = ${d.phoneNumber},
-				email = ${d.email},
-				gender = ${d.gender},
-				age_bracket = ${d.ageBracket},
-				marital_status = ${n(d.maritalStatus)},
-				state_of_origin = ${n(d.stateOfOrigin)},
-				nin = ${d.nin},
-				imssbn = ${d.imssbn},
-				local_government = ${d.localGovernment},
-				town = ${d.town},
-				ward = ${d.ward},
-				polling_unit = ${n(d.pollingUnit)},
-				residential_address = ${n(d.residentialAddress)},
-				selected_course = ${courseToSave},
-				selected_center = ${d.selectedCenter},
-				has_disability = ${d.hasDisability},
-				disability_type = ${n(d.disabilityType)},
-				highest_qualification = ${n(d.highestQualification)},
-				course_of_study = ${n(d.courseOfStudy)},
-				institution = ${n(d.institution)},
-				digital_skills = ${n(d.digitalSkills)},
-				bank_name = ${n(d.bankName)},
-				account_number = ${n(d.accountNumber)},
-				nok_name = ${n(d.nokName)},
-				nok_phone = ${n(d.nokPhone)},
-				nok_nin = ${n(d.nokNin)},
-				nok_relationship = ${n(d.nokRelationship)},
-				completed_registration = TRUE,
-				updated_at = now()
-			WHERE id = ${id}::uuid
-			RETURNING id
-		`;
 
-		if (rows.length === 0) {
+		const values = [
+			d.fullName,
+			d.phoneNumber,
+			d.email,
+			d.gender,
+			d.ageBracket,
+			n(d.maritalStatus),
+			n(d.stateOfOrigin),
+			d.nin,
+			d.imssbn,
+			d.localGovernment,
+			d.town,
+			d.ward,
+			n(d.pollingUnit),
+			n(d.residentialAddress),
+			courseToSave,
+			d.selectedCenter,
+			d.hasDisability,
+			n(d.disabilityType),
+			n(d.highestQualification),
+			n(d.courseOfStudy),
+			n(d.institution),
+			n(d.digitalSkills),
+			n(d.bankName),
+			n(d.accountNumber),
+			n(d.nokName),
+			n(d.nokPhone),
+			n(d.nokNin),
+			n(d.nokRelationship),
+			id,
+		];
+
+		const result = await db.query(
+			`
+			UPDATE registrations SET
+				full_name = $1,
+				phone_number = $2,
+				email = $3,
+				gender = $4,
+				age_bracket = $5,
+				marital_status = $6,
+				state_of_origin = $7,
+				nin = $8,
+				imssbn = $9,
+				local_government = $10,
+				town = $11,
+				ward = $12,
+				polling_unit = $13,
+				residential_address = $14,
+				selected_course = $15,
+				selected_center = $16,
+				has_disability = $17,
+				disability_type = $18,
+				highest_qualification = $19,
+				course_of_study = $20,
+				institution = $21,
+				digital_skills = $22,
+				bank_name = $23,
+				account_number = $24,
+				nok_name = $25,
+				nok_phone = $26,
+				nok_nin = $27,
+				nok_relationship = $28,
+				completed_registration = TRUE,
+				updated_at = NOW()
+			WHERE id = $29::uuid
+			RETURNING id
+			`,
+			values,
+		);
+
+		if (result.rows.length === 0) {
 			return NextResponse.json(
 				{ ok: false, message: "Registration not found." },
 				{ status: 404 },
@@ -206,25 +260,35 @@ export async function PATCH(
 
 		return NextResponse.json({
 			ok: true,
-			reference: referenceFor(rows[0].id),
+			reference: referenceFor(result.rows[0].id),
 		});
 	} catch (error: unknown) {
-		const e = error as { code?: string; constraint?: string };
+		const e = error as {
+			code?: string;
+			constraint?: string;
+		};
+
 		if (e?.code === "23505") {
-			const duplicateFields: Record<string, { field: string; label: string }> =
-				{
-					registrations_nin_key: { field: "nin", label: "NIN" },
-					registrations_imssbn_key: { field: "imssbn", label: "IMSSBN" },
-					registrations_email_key: { field: "email", label: "Email address" },
-					registrations_phone_number_key: {
-						field: "phoneNumber",
-						label: "Phone number",
-					},
-					registrations_bank_account_key: {
-						field: "accountNumber",
-						label: "Account number for this bank",
-					},
-				};
+			const duplicateFields: Record<
+				string,
+				{ field: string; label: string }
+			> = {
+				registrations_nin_key: { field: "nin", label: "NIN" },
+				registrations_imssbn_key: { field: "imssbn", label: "IMSSBN" },
+				registrations_email_key: {
+					field: "email",
+					label: "Email address",
+				},
+				registrations_phone_number_key: {
+					field: "phoneNumber",
+					label: "Phone number",
+				},
+				registrations_bank_account_key: {
+					field: "accountNumber",
+					label: "Account number for this bank",
+				},
+			};
+
 			const duplicate = e.constraint
 				? duplicateFields[e.constraint]
 				: undefined;
@@ -253,6 +317,7 @@ export async function PATCH(
 		}
 
 		console.error("Registration update failed:", error);
+
 		return NextResponse.json(
 			{
 				ok: false,
