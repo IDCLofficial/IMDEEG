@@ -28,7 +28,7 @@
 /data/email-runs/
 
 # runtime-editable registrations export (contains PII: NIN, phone, bank)
-/data/registrations.csv
+
 
 # debug
 npm-debug.log*
