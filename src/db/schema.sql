@@ -66,7 +66,8 @@ ADD COLUMN IF NOT EXISTS bank_name TEXT,
 ADD COLUMN IF NOT EXISTS account_number TEXT,
 ADD COLUMN IF NOT EXISTS polling_unit TEXT,
 ADD COLUMN IF NOT EXISTS email_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
-ADD COLUMN IF NOT EXISTS completed_registration BOOLEAN NOT NULL DEFAULT FALSE;
+ADD COLUMN IF NOT EXISTS completed_registration BOOLEAN NOT NULL DEFAULT FALSE,
+ADD COLUMN IF NOT EXISTS cohort5_next_steps_email_sent_at TIMESTAMPTZ;
 
 CREATE UNIQUE INDEX IF NOT EXISTS registrations_email_key
 ON registrations (lower(btrim(email)));
@@ -84,3 +85,7 @@ ON registrations (
 
 CREATE UNIQUE INDEX IF NOT EXISTS registrations_bank_account_key
 ON registrations (lower(btrim(bank_name)), btrim(account_number));
+
+CREATE INDEX IF NOT EXISTS registrations_cohort5_next_steps_unsent_idx
+ON registrations (created_at, id)
+WHERE btrim(email) <> '' AND cohort5_next_steps_email_sent_at IS NULL;
