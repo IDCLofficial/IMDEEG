@@ -12,7 +12,9 @@
 		"scrape:website": "node scripts/scrape-website.mjs",
 		"check:cohort5-duplicates": "node scripts/check-cohort5-duplicates.mjs",
 		"email:registration-update": "node --env-file=.env.local scripts/send-registration-update-all.mjs",
+		"email:skillup-cohort5-next-steps": "node --env-file=.env.local scripts/send-skillup-cohort5-next-steps.mjs",
 		"db:migrate": "node --env-file-if-exists=.env.local src/scripts/migrate.mjs",
+		"csv:export": "node --env-file-if-exists=.env.local scripts/export-registrations-csv.mjs",
 		"zod": "^3.23.8"
 	},
 	"dependencies": {
