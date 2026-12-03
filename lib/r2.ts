@@ -3,6 +3,7 @@ import {
   ListObjectsV2Command,
   GetObjectCommand,
   HeadObjectCommand,
+  PutObjectCommand,
   type _Object,
 } from "@aws-sdk/client-s3";
 
@@ -332,4 +333,54 @@ export async function getPublicationBuffer(key: string): Promise<{
 
 export function getR2Prefix(): string {
   return process.env.R2_PUBLICATIONS_PREFIX || DEFAULT_PREFIX;
+}
+
+export function getCsvBucket(): string {
+  const bucket = process.env.REGISTRATIONS_CSV_BUCKET?.trim();
+  if (!bucket) {
+    throw new Error(
+      "REGISTRATIONS_CSV_BUCKET must be set to a private R2 bucket for CSV storage.",
+    );
+  }
+  return bucket;
+}
+
+export async function getCsvObjectVersion(key: string): Promise<string> {
+  const response = await getR2Client().send(
+    new HeadObjectCommand({ Bucket: getCsvBucket(), Key: key }),
+  );
+  if (!response.ETag) {
+    throw new Error(`R2 object ${key} has no ETag.`);
+  }
+  return response.ETag;
+}
+
+export async function readCsvObject(key: string): Promise<string> {
+  const response = await getR2Client().send(
+    new GetObjectCommand({ Bucket: getCsvBucket(), Key: key }),
+  );
+  if (!response.Body) {
+    throw new Error(`R2 object ${key} has no body.`);
+  }
+  return response.Body.transformToString();
+}
+
+export async function writeCsvObject(
+  key: string,
+  content: string,
+  expectedVersion?: string,
+): Promise<string> {
+  const response = await getR2Client().send(
+    new PutObjectCommand({
+      Bucket: getCsvBucket(),
+      Key: key,
+      Body: content,
+      ContentType: "text/csv; charset=utf-8",
+      ...(expectedVersion ? { IfMatch: expectedVersion } : {}),
+    }),
+  );
+  if (!response.ETag) {
+    throw new Error(`R2 object ${key} has no ETag after write.`);
+  }
+  return response.ETag;
 }
