@@ -1,11 +1,37 @@
 import { NextResponse } from "next/server";
 import { CsvError } from "./csv";
+import {
+	isPgUniqueViolation,
+	uniqueViolationMessage,
+} from "./registrationsDb";
 
-export function csvErrorResponse(error: unknown) {
+export function csvPgErrorResponse(error: unknown): NextResponse {
+	if (isPgUniqueViolation(error)) {
+		return NextResponse.json(
+			{ ok: false, message: uniqueViolationMessage(error.constraint) },
+			{ status: 409 },
+		);
+	}
+	return csvErrorResponse(error);
+}
+
+export function csvErrorResponse(error: unknown): NextResponse {
 	if (error instanceof CsvError) {
 		return NextResponse.json(
 			{ ok: false, message: error.message },
 			{ status: error.status },
+		);
+	}
+
+	if (isPgUniqueViolation(error)) {
+		return csvPgErrorResponse(error);
+	}
+
+	const pgCode = (error as { code?: string })?.code;
+	if (pgCode === "22P02" || pgCode === "22007" || pgCode === "22008") {
+		return NextResponse.json(
+			{ ok: false, message: "Invalid value for one or more fields." },
+			{ status: 422 },
 		);
 	}
 

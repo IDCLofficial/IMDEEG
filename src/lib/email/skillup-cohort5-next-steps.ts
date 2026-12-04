@@ -6,7 +6,6 @@ export const SKILLUP_COHORT5_NEXT_STEPS_SUBJECT =
 const WHATSAPP_CHANNEL_URL =
 	"https://whatsapp.com/channel/0029VbEW72NJuyA7Rb9ubk3U";
 const FACEBOOK_GROUP_URL = "https://facebook.com/groups/754334617661921/";
-const INEC_REGISTRATION_URL = "https://pres.inecnigeria.org/register";
 
 const STEPS = [
 	{
@@ -20,12 +19,6 @@ const STEPS = [
 		body: "This platform is available for engaging with fellow applicants and obtaining accurate responses to enquiries from our designated contact persons.",
 		linkText: "Join the Facebook Group",
 		url: FACEBOOK_GROUP_URL,
-	},
-	{
-		title: "Complete INEC Ad Hoc Staff Registration",
-		body: "The registration portal closes at 11:59 p.m. today, 2 December 2026. Should you experience any difficulties, please seek assistance through the Facebook group or the question-and-answer feature on the WhatsApp channel.",
-		linkText: "Register with INEC",
-		url: INEC_REGISTRATION_URL,
 	},
 	{
 		title: "Complete NIN Verification",

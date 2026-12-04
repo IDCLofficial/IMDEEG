@@ -1,18 +1,24 @@
 import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
 import { stringifyCsv } from "@/lib/csv";
 import { csvErrorResponse } from "@/lib/csvApi";
 import {
 	REGISTRATION_CSV_HEADERS,
-	readRegistrationsCsv,
-} from "@/lib/registrationsCsv";
+	dbRowToApiRow,
+	sqlColumns,
+} from "@/lib/registrationsDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
 	try {
-		const { rows } = await readRegistrationsCsv();
-		const csv = stringifyCsv([...REGISTRATION_CSV_HEADERS], rows);
+		const db = getDb();
+		const { rows } = await db.query(
+			`SELECT ${sqlColumns()} FROM registrations ORDER BY created_at ASC, id ASC`,
+		);
+		const apiRows = rows.map((r) => dbRowToApiRow(r));
+		const csv = stringifyCsv([...REGISTRATION_CSV_HEADERS], apiRows);
 		const date = new Date().toISOString().slice(0, 10);
 
 		return new NextResponse(csv, {

@@ -1,5 +1,5 @@
 import { Resend } from "resend";
-import { FACEBOOK_FORUM_URL, INEC_REGISTRATION_URL, WHATSAPP_CHANNEL_URL } from "@/lib/links";
+import { FACEBOOK_FORUM_URL } from "@/lib/links";
 import { escapeHtml, getFirstName } from "@/lib/email/format";
 import { buildWhatsAppGroupsHtml, buildWhatsAppGroupsText } from "./whatsapp-groups";
 
@@ -9,14 +9,17 @@ export const REGISTRATION_CONFIRMATION_SUBJECT =
 export function buildRegistrationConfirmationHtml({
 	firstName,
 	reference,
+	editUrl,
 	center,
 }: {
 	firstName: string;
 	reference: string;
+	editUrl: string;
 	center?: string;
 }) {
 	const safeFirstName = escapeHtml(firstName || "there");
 	const safeReference = escapeHtml(reference);
+	const safeEditUrl = escapeHtml(editUrl);
 	const whatsappGroups = buildWhatsAppGroupsHtml({ center });
 
 	return `<!doctype html>
@@ -36,11 +39,11 @@ export function buildRegistrationConfirmationHtml({
         Reference: ${safeReference}
       </p>
 
-      <p>Please complete these three important steps to stay connected with our community.</p>
+      <p>Please complete these important steps to stay connected with our community.</p>
 
-      <h3>1. Register with INEC</h3>
-      <p>Complete your registration with the Independent National Electoral Commission (INEC) to ensure your participation in the electoral process.</p>
-      <p><a href="${INEC_REGISTRATION_URL}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 5px;">Register with INEC</a></p>
+      <h3>1. Review or Edit Your Registration</h3>
+      <p>If you need to correct your details, use the link below. Your selected course and learning centre cannot be changed.</p>
+      <p><a href="${safeEditUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 5px;">Edit Your Registration</a></p>
 
       <h3>2. Join Our Facebook Forum</h3>
       <p>Stay informed, connect with other members, participate in discussions, and receive important updates by joining our Facebook forum.</p>
@@ -59,10 +62,12 @@ export function buildRegistrationConfirmationHtml({
 export function buildRegistrationConfirmationText({
 	firstName,
 	reference,
+	editUrl,
 	center,
 }: {
 	firstName: string;
 	reference: string;
+	editUrl: string;
 	center?: string;
 }) {
 	const name = firstName || "there";
@@ -74,11 +79,11 @@ Your registration with SkillUp Imo has been confirmed.
 
 Reference: ${reference}
 
-Please complete these three important steps to stay connected with our community.
+Please complete these important steps to stay connected with our community.
 
-1. Register with INEC
-Complete your registration with the Independent National Electoral Commission (INEC) to ensure your participation in the electoral process.
-${INEC_REGISTRATION_URL}
+1. Review or Edit Your Registration
+If you need to correct your details, use the link below. Your selected course and learning centre cannot be changed.
+${editUrl}
 
 2. Join Our Facebook Forum
 Stay informed, connect with other members, participate in discussions, and receive important updates by joining our Facebook forum.
@@ -101,12 +106,14 @@ export async function sendRegistrationConfirmation({
 	fullName,
 	email,
 	reference,
+	editUrl,
 	center,
 }: {
 	id: string;
 	fullName: string;
 	email: string;
 	reference: string;
+	editUrl: string;
 	center?: string;
 }): Promise<ConfirmationSendResult> {
 	const apiKey = process.env.RESEND_API_KEY?.trim();
@@ -129,8 +136,8 @@ export async function sendRegistrationConfirmation({
 		from,
 		to: email,
 		subject: REGISTRATION_CONFIRMATION_SUBJECT,
-		html: buildRegistrationConfirmationHtml({ firstName, reference, center }),
-		text: buildRegistrationConfirmationText({ firstName, reference, center }),
+		html: buildRegistrationConfirmationHtml({ firstName, reference, editUrl, center }),
+		text: buildRegistrationConfirmationText({ firstName, reference, editUrl, center }),
 		replyTo,
 		tags: [{ name: "campaign", value: "registration-confirmation" }],
 	};

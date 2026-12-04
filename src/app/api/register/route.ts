@@ -14,6 +14,16 @@ export const runtime = "nodejs";
 
 const n = <T>(v: T | undefined) => v ?? null;
 
+function getSiteUrl(req: Request) {
+	const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+	if (configured) return configured.replace(/\/+$/, "");
+	return new URL(req.url).origin;
+}
+
+function buildEditRegistrationUrl(siteUrl: string, registrationId: string) {
+	return `${siteUrl.replace(/\/+$/, "")}/skill-up?id=${encodeURIComponent(registrationId)}`;
+}
+
 export async function POST(req: Request) {
 	let body: unknown;
 
@@ -131,6 +141,7 @@ export async function POST(req: Request) {
 		const registrationId = String(result.rows[0].id);
 		const reference =
 			"SKILLUP-" + registrationId.slice(0, 8).toUpperCase();
+		const editUrl = buildEditRegistrationUrl(getSiteUrl(req), registrationId);
 
 		// Send confirmation email after the registration has been saved.
 		try {
@@ -139,6 +150,7 @@ export async function POST(req: Request) {
 				fullName: d.fullName,
 				email: d.email,
 				reference,
+				editUrl,
 				center: d.selectedCenter,
 			});
 
@@ -170,7 +182,7 @@ export async function POST(req: Request) {
 
 		// Email failure does not affect the successful registration.
 		return NextResponse.json(
-			{ ok: true, reference },
+			{ ok: true, reference, id: registrationId, editUrl },
 			{ status: 201 },
 		);
 	} catch (err: unknown) {

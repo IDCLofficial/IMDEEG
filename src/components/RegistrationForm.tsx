@@ -25,7 +25,7 @@ import {
 } from "@/lib/constants";
 import { registrationSchema } from "@/lib/validation";
 import { isBlockedNin } from "@/lib/blockedNins";
-import { FACEBOOK_FORUM_URL, INEC_REGISTRATION_URL } from "@/lib/links";
+import { FACEBOOK_FORUM_URL } from "@/lib/links";
 
 export type RegistrationFormValues = Record<string, string> & {
 	lookupEmail?: string;
@@ -321,6 +321,7 @@ export function RegistrationForm({
 	const [submitting, setSubmitting] = useState(false);
 	const [formError, setFormError] = useState("");
 	const [reference, setReference] = useState("");
+	const [editUrl, setEditUrl] = useState("");
 	const [lookup, setLookup] = useState<{ email: string; phone: string } | null>(
 		null,
 	);
@@ -635,8 +636,9 @@ export function RegistrationForm({
 		name: string,
 		options: readonly string[],
 		placeholder: string,
+		disabled = false,
 	) => (
-		<select {...bind(name)}>
+		<select {...bind(name)} disabled={disabled}>
 			<option value=''>{placeholder}</option>
 			{options.map((o) => (
 				<option key={o} value={o}>
@@ -674,6 +676,8 @@ export function RegistrationForm({
 		setErrors(found);
 		if (Object.keys(found).length === 0) goTo(step + 1);
 	}
+
+
 
 	async function onSubmit(e: FormEvent) {
 		e.preventDefault();
@@ -726,6 +730,7 @@ export function RegistrationForm({
 			const data = await res.json();
 			if (res.ok && data.ok) {
 				setReference(data.reference ?? "");
+				setEditUrl(typeof data.editUrl === "string" ? data.editUrl : "");
 				return;
 			}
 			if (data.errors) {
@@ -777,18 +782,14 @@ export function RegistrationForm({
 					<div className='success-next-steps'>
 						<h3>Next steps</h3>
 						<p>
-							Complete your INEC registration and join our Facebook forum to
-							stay connected with the community.
+							Join our Facebook forum to stay connected with the community.
 						</p>
 						<div className='success-next-actions'>
-							<a
-								className='btn btn-primary'
-								href={INEC_REGISTRATION_URL}
-								target='_blank'
-								rel='noopener noreferrer'
-							>
-								Register with INEC
-							</a>
+							{editUrl && (
+								<Link className='btn btn-primary' href={editUrl}>
+									Edit your registration
+								</Link>
+							)}
 							<a
 								className='btn btn-ghost'
 								href={FACEBOOK_FORUM_URL}
@@ -798,6 +799,12 @@ export function RegistrationForm({
 								Join the Facebook Forum
 							</a>
 						</div>
+						{editUrl && (
+							<p className='note' style={{ marginTop: 12 }}>
+								Need to correct your details? Use the edit link above. Course and
+								learning centre cannot be changed.
+							</p>
+						)}
 					</div>
 				)}
 				{isEdit ? (
@@ -811,6 +818,7 @@ export function RegistrationForm({
 						onClick={() => {
 							setValues(INITIAL);
 							setReference("");
+							setEditUrl("");
 							setStep(0);
 						}}
 					>
@@ -1131,23 +1139,30 @@ export function RegistrationForm({
 							autoComplete='street-address'
 						/>
 					</Field>
+					{isEdit && (
+						<p className='warning' role='note'>
+							Your course and learning centre cannot be changed after registration.
+						</p>
+					)}
 					<Field
 						error={errors.selectedCenter}
 						name='selectedCenter'
 						label='Preferred learning centre'
+						hint={isEdit ? "Cannot be changed" : undefined}
 					>
-						{select("selectedCenter", CENTRES, "Select a centre")}
+						{select("selectedCenter", CENTRES, "Select a centre", isEdit)}
 					</Field>
 					<Field
 						error={errors.selectedCourse}
 						name='selectedCourse'
 						label='Course of choice'
-						hint={`Training runs ${TIME_FRAME}`}
+						hint={isEdit ? "Cannot be changed" : `Training runs ${TIME_FRAME}`}
 					>
 						{select(
 							"selectedCourse",
 							courseOptions,
 							"Select a course",
+							isEdit,
 						)}
 					</Field>
 				</fieldset>
