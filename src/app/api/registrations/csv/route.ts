@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
-import { withCsvMutation } from "@/lib/csv";
-import { csvErrorResponse } from "@/lib/csvApi";
+import { getDb } from "@/lib/db";
+import { csvErrorResponse, csvPgErrorResponse } from "@/lib/csvApi";
 import {
 	REGISTRATION_CSV_HEADERS,
-	REGISTRATIONS_CSV_PATH,
-	findRegistrationIndex,
+	apiRowToDbParams,
+	dbRowToApiRow,
+	isPgUniqueViolation,
 	normalizeRegistrationRow,
-	readRegistrationsCsv,
-	writeRegistrationsCsv,
-} from "@/lib/registrationsCsv";
+	sqlColumns,
+	sqlInsertPlaceholders,
+} from "@/lib/registrationsDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,11 @@ function parsePositiveInt(value: string | null, fallback: number) {
 export async function GET(req: Request) {
 	try {
 		const { searchParams } = new URL(req.url);
-		const { headers, rows } = await readRegistrationsCsv();
+		const db = getDb();
+		const { rows } = await db.query(
+			`SELECT ${sqlColumns()} FROM registrations`,
+		);
+		const apiRows = rows.map((r) => dbRowToApiRow(r));
 
 		const page = parsePositiveInt(searchParams.get("page"), 1);
 		const limit = Math.min(
@@ -49,7 +54,7 @@ export async function GET(req: Request) {
 			}
 		}
 
-		let filtered = rows;
+		let filtered = apiRows;
 		if (q) {
 			filtered = filtered.filter((row) =>
 				SEARCH_FIELDS.some((field) => row[field].toLowerCase().includes(q)),
@@ -68,7 +73,7 @@ export async function GET(req: Request) {
 		const sortKey = (REGISTRATION_CSV_HEADERS as readonly string[]).includes(
 			sortParam,
 		)
-			? (sortParam as keyof (typeof rows)[number])
+			? (sortParam as keyof typeof filtered[number])
 			: null;
 		if (sortKey) {
 			const direction = searchParams.get("order")?.toLowerCase() === "desc" ? -1 : 1;
@@ -91,7 +96,7 @@ export async function GET(req: Request) {
 			page,
 			limit,
 			pages,
-			headers,
+			headers: [...REGISTRATION_CSV_HEADERS],
 			rows: data,
 		});
 	} catch (error) {
@@ -118,29 +123,24 @@ export async function POST(req: Request) {
 			);
 		}
 
-		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
-			const { rows } = await readRegistrationsCsv();
-			const row = normalizeRegistrationRow(body as Record<string, unknown>, {
-				forCreate: true,
-			});
-
-			if (findRegistrationIndex(rows, row.id) !== -1) {
-				return { conflict: true as const, id: row.id };
-			}
-
-			rows.push(row);
-			await writeRegistrationsCsv(rows);
-			return { conflict: false as const, row };
+		const row = normalizeRegistrationRow(body as Record<string, unknown>, {
+			forCreate: true,
 		});
+		const db = getDb();
 
-		if (result.conflict) {
-			return NextResponse.json(
-				{ ok: false, message: `A row with id "${result.id}" already exists.` },
-				{ status: 409 },
+		try {
+			await db.query(
+				`INSERT INTO registrations (${sqlColumns()}) VALUES (${sqlInsertPlaceholders()})`,
+				apiRowToDbParams(row),
 			);
+		} catch (error) {
+			if (isPgUniqueViolation(error)) {
+				return csvPgErrorResponse(error);
+			}
+			throw error;
 		}
 
-		return NextResponse.json({ ok: true, row: result.row }, { status: 201 });
+		return NextResponse.json({ ok: true, row }, { status: 201 });
 	} catch (error) {
 		return csvErrorResponse(error);
 	}

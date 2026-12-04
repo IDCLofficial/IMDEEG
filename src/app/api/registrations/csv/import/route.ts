@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
-import { CsvError, parseCsv, withCsvMutation } from "@/lib/csv";
-import { csvErrorResponse } from "@/lib/csvApi";
+import { getDb } from "@/lib/db";
+import { CsvError, parseCsv } from "@/lib/csv";
+import { csvErrorResponse, csvPgErrorResponse } from "@/lib/csvApi";
 import {
-	REGISTRATIONS_CSV_PATH,
-	emptyRegistrationRow,
-	findRegistrationIndex,
+	apiRowToDbParams,
+	isPgUniqueViolation,
 	normalizeRegistrationRow,
-	readRegistrationsCsv,
-	writeRegistrationsCsv,
-} from "@/lib/registrationsCsv";
+	sqlColumns,
+	sqlInsertPlaceholders,
+	sqlUpdateSet,
+} from "@/lib/registrationsDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,32 +71,54 @@ export async function POST(req: Request) {
 			seen.add(id);
 		}
 
-		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
+		const db = getDb();
+		const client = await db.connect();
+		let result: { total: number; created: number; updated: number };
+
+		try {
+			await client.query("BEGIN");
+
 			if (mode === "replace") {
-				await writeRegistrationsCsv(incoming);
-				return {
-					total: incoming.length,
-					created: incoming.length,
-					updated: 0,
-				};
+				await client.query("DELETE FROM registrations");
+				for (const row of incoming) {
+					await client.query(
+						`INSERT INTO registrations (${sqlColumns()}) VALUES (${sqlInsertPlaceholders()})`,
+						apiRowToDbParams(row),
+					);
+				}
+				result = { total: incoming.length, created: incoming.length, updated: 0 };
+			} else {
+				let created = 0;
+				let updated = 0;
+				const updateStart = 2;
+				const updateParams = sqlUpdateSet().replace(/\$(\d+)/g, (_m, n) =>
+					String(Number(n) + updateStart - 1),
+				);
+
+				for (const row of incoming) {
+					const params = apiRowToDbParams(row);
+					const result = await client.query(
+						`INSERT INTO registrations (${sqlColumns()}) VALUES (${sqlInsertPlaceholders()})
+						ON CONFLICT (id) DO UPDATE SET ${updateParams}
+						RETURNING (xmax = 0) AS inserted`,
+						params,
+					);
+					if (result.rows[0]?.inserted) created += 1;
+					else updated += 1;
+				}
+
+				const count = await client.query(`SELECT COUNT(*)::int AS count FROM registrations`);
+				result = { total: Number(count.rows[0].count), created, updated };
 			}
 
-			const { rows } = await readRegistrationsCsv();
-			let created = 0;
-			let updated = 0;
-			for (const row of incoming) {
-				const index = findRegistrationIndex(rows, row.id);
-				if (index === -1) {
-					rows.push(row);
-					created += 1;
-				} else {
-					rows[index] = { ...emptyRegistrationRow(), ...row, id: row.id };
-					updated += 1;
-				}
-			}
-			await writeRegistrationsCsv(rows);
-			return { total: rows.length, created, updated };
-		});
+			await client.query("COMMIT");
+		} catch (error) {
+			await client.query("ROLLBACK");
+			if (isPgUniqueViolation(error)) return csvPgErrorResponse(error);
+			throw error;
+		} finally {
+			client.release();
+		}
 
 		return NextResponse.json({ ok: true, mode, ...result });
 	} catch (error) {

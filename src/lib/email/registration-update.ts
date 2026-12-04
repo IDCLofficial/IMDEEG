@@ -1,13 +1,9 @@
-import {
-	FACEBOOK_FORUM_URL,
-	INEC_REGISTRATION_URL,
-	WHATSAPP_CHANNEL_URL,
-} from "@/lib/links";
+import { FACEBOOK_FORUM_URL } from "@/lib/links";
 import { escapeHtml, getFirstName } from "@/lib/email/format";
 import { buildWhatsAppGroupsHtml, buildWhatsAppGroupsText } from "./whatsapp-groups";
 
 export { escapeHtml, getFirstName };
-export { FACEBOOK_FORUM_URL, INEC_REGISTRATION_URL, WHATSAPP_CHANNEL_URL };
+export { FACEBOOK_FORUM_URL };
 
 export const REGISTRATION_UPDATE_SUBJECT =
 	"Action required: Complete your SkillUp Imo registration";
@@ -42,17 +38,13 @@ export function buildRegistrationUpdateHtml({
 
       <p>Thank you for being part of our previous registration process.</p>
 
-      <p>We are reaching out to all previously registered participants to request that you complete four important steps to keep your information up to date and stay connected with our community.</p>
+      <p>We are reaching out to all previously registered participants to request that you complete these important steps to keep your information up to date and stay connected with our community.</p>
 
       <h3>1. Update Your Registration Details</h3>
       <p>Some information may have been missing during your initial registration. Kindly review and update your details using the link below.</p>
       <p><a href="${editUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 5px;">Edit Your Registration</a></p>
 
-      <h3>2. Register with INEC</h3>
-      <p>We encourage you to complete your registration with the Independent National Electoral Commission (INEC) to ensure your participation in the electoral process.</p>
-      <p><a href="${INEC_REGISTRATION_URL}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 5px;">Register with INEC</a></p>
-
-      <h3>3. Join Our Facebook Forum</h3>
+      <h3>2. Join Our Facebook Forum</h3>
       <p>Stay informed, connect with other members, participate in discussions, and receive important updates by joining our Facebook forum.</p>
       <p><a href="${FACEBOOK_FORUM_URL}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 5px;">Join the Facebook Forum</a></p>
 
@@ -84,17 +76,13 @@ export function buildRegistrationUpdateText({
 
 Thank you for being part of our previous registration process.
 
-We are reaching out to all previously registered participants to request that you complete four important steps to keep your information up to date and stay connected with our community.
+We are reaching out to all previously registered participants to request that you complete these important steps to keep your information up to date and stay connected with our community.
 
 1. Update Your Registration Details
 Some information may have been missing during your initial registration. Kindly review and update your details using the link below.
 ${editUrl}
 
-2. Register with INEC
-We encourage you to complete your registration with the Independent National Electoral Commission (INEC) to ensure your participation in the electoral process.
-${INEC_REGISTRATION_URL}
-
-3. Join Our Facebook Forum
+2. Join Our Facebook Forum
 Stay informed, connect with other members, participate in discussions, and receive important updates by joining our Facebook forum.
 ${FACEBOOK_FORUM_URL}
 

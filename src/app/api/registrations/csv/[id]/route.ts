@@ -1,31 +1,45 @@
 import { NextResponse } from "next/server";
-import { withCsvMutation } from "@/lib/csv";
-import { csvErrorResponse } from "@/lib/csvApi";
+import { getDb } from "@/lib/db";
+import { CsvError } from "@/lib/csv";
+import { csvErrorResponse, csvPgErrorResponse } from "@/lib/csvApi";
 import {
-	REGISTRATIONS_CSV_PATH,
-	findRegistrationIndex,
+	apiRowToDbParams,
+	dbRowToApiRow,
+	isPgUniqueViolation,
 	normalizeRegistrationRow,
-	readRegistrationsCsv,
-	writeRegistrationsCsv,
-} from "@/lib/registrationsCsv";
+	sqlColumns,
+} from "@/lib/registrationsDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
+const UUID_RE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertUuid(id: string) {
+	if (!UUID_RE.test(id)) {
+		throw new CsvError("Invalid registration id.", 422);
+	}
+}
+
+const selectById = `SELECT ${sqlColumns()} FROM registrations WHERE id = $1::uuid LIMIT 1`;
+
 export async function GET(_req: Request, { params }: Params) {
 	try {
 		const { id } = await params;
-		const { rows } = await readRegistrationsCsv();
-		const row = rows.find((r) => r.id === id);
-		if (!row) {
+		assertUuid(id);
+		const db = getDb();
+		const result = await db.query(selectById, [id]);
+		const dbRow = result.rows[0];
+		if (!dbRow) {
 			return NextResponse.json(
 				{ ok: false, message: "Row not found." },
 				{ status: 404 },
 			);
 		}
-		return NextResponse.json({ ok: true, row });
+		return NextResponse.json({ ok: true, row: dbRowToApiRow(dbRow) });
 	} catch (error) {
 		return csvErrorResponse(error);
 	}
@@ -34,6 +48,7 @@ export async function GET(_req: Request, { params }: Params) {
 export async function PATCH(req: Request, { params }: Params) {
 	try {
 		const { id } = await params;
+		assertUuid(id);
 
 		let body: unknown;
 		try {
@@ -61,28 +76,75 @@ export async function PATCH(req: Request, { params }: Params) {
 		}
 		delete input.id;
 
-		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
-			const { rows } = await readRegistrationsCsv();
-			const index = findRegistrationIndex(rows, id);
-			if (index === -1) return { found: false as const };
-
-			const updated = normalizeRegistrationRow(input, {
-				existing: rows[index],
-			});
-			updated.id = id;
-			rows[index] = updated;
-			await writeRegistrationsCsv(rows);
-			return { found: true as const, row: updated };
-		});
-
-		if (!result.found) {
+		const db = getDb();
+		const existingResult = await db.query(selectById, [id]);
+		const existing = existingResult.rows[0];
+		if (!existing) {
 			return NextResponse.json(
 				{ ok: false, message: "Row not found." },
 				{ status: 404 },
 			);
 		}
 
-		return NextResponse.json({ ok: true, row: result.row });
+		const updated = normalizeRegistrationRow(input, {
+			existing: dbRowToApiRow(existing),
+		});
+		updated.id = id;
+		const values = apiRowToDbParams(updated);
+		const updateValues = values.slice(1); // drop id
+		const cols = [
+			"full_name",
+			"phone_number",
+			"email",
+			"gender",
+			"age_bracket",
+			"marital_status",
+			"state_of_origin",
+			"nin",
+			"imssbn",
+			"local_government",
+			"town",
+			"ward",
+			"polling_unit",
+			"residential_address",
+			"selected_course",
+			"selected_center",
+			"time_frame",
+			"has_disability",
+			"disability_type",
+			"bank_name",
+			"account_number",
+			"highest_qualification",
+			"course_of_study",
+			"institution",
+			"digital_skills",
+			"nok_name",
+			"nok_phone",
+			"nok_nin",
+			"nok_relationship",
+			"status",
+			"is_active",
+			"email_confirmed",
+			"completed_registration",
+			"created_at",
+			"updated_at",
+			"cohort5_next_steps_email_sent_at",
+		];
+		const setClause = cols.map((col, i) => `"${col}" = $${i + 1}`).join(", ");
+
+		try {
+			const result = await db.query(
+				`UPDATE registrations SET ${setClause} WHERE id = $${updateValues.length + 1}::uuid RETURNING ${sqlColumns()}`,
+				[...updateValues, id],
+			);
+			return NextResponse.json({
+				ok: true,
+				row: dbRowToApiRow(result.rows[0]),
+			});
+		} catch (error) {
+			if (isPgUniqueViolation(error)) return csvPgErrorResponse(error);
+			throw error;
+		}
 	} catch (error) {
 		return csvErrorResponse(error);
 	}
@@ -91,24 +153,18 @@ export async function PATCH(req: Request, { params }: Params) {
 export async function DELETE(_req: Request, { params }: Params) {
 	try {
 		const { id } = await params;
-
-		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
-			const { rows } = await readRegistrationsCsv();
-			const index = findRegistrationIndex(rows, id);
-			if (index === -1) return { found: false as const };
-
-			rows.splice(index, 1);
-			await writeRegistrationsCsv(rows);
-			return { found: true as const };
-		});
-
-		if (!result.found) {
+		assertUuid(id);
+		const db = getDb();
+		const result = await db.query(
+			`DELETE FROM registrations WHERE id = $1::uuid RETURNING id`,
+			[id],
+		);
+		if (result.rows.length === 0) {
 			return NextResponse.json(
 				{ ok: false, message: "Row not found." },
 				{ status: 404 },
 			);
 		}
-
 		return NextResponse.json({ ok: true, id });
 	} catch (error) {
 		return csvErrorResponse(error);

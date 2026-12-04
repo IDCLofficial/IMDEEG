@@ -1,9 +1,4 @@
-import {
-	INEC_REGISTRATION_URL,
-	FACEBOOK_FORUM_URL,
-	WHATSAPP_CHANNEL_URL,
-	WHATSAPP_GROUPS,
-} from "@/lib/links";
+import { WHATSAPP_CHANNEL_URL, WHATSAPP_GROUPS } from "@/lib/links";
 
 export const CENTRES_MAP: Record<string, keyof typeof WHATSAPP_GROUPS> = {
 	// Exact centre names from the form enum (src/lib/constants.ts)

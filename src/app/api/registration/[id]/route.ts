@@ -144,40 +144,58 @@ export async function PATCH(
 
 	const input = body as Record<string, unknown>;
 
-	const selectedCourse =
-		typeof input.selectedCourse === "string"
-			? input.selectedCourse.trim()
-			: "";
-
-	const isLegacyCourse = (
-		LEGACY_COURSES as readonly string[]
-	).includes(selectedCourse);
-
-	const validationCourse = isLegacyCourse
-		? input.hasDisability === "Yes"
-			? DISABILITY_COURSES[0]
-			: ALL_COURSES[0]
-		: input.selectedCourse;
-
-	const parsed = registrationSchema.safeParse({
-		...input,
-		selectedCourse: validationCourse,
-	});
-
-	if (!parsed.success) {
-		return NextResponse.json(
-			{ ok: false, errors: parsed.error.flatten().fieldErrors },
-			{ status: 422 },
-		);
-	}
-
-	const d = parsed.data;
-	const courseToSave = isLegacyCourse
-		? selectedCourse
-		: d.selectedCourse;
-
 	try {
 		const db = getDb();
+		const existingResult = await db.query(
+			`
+			SELECT selected_course, selected_center
+			FROM registrations
+			WHERE id = $1::uuid
+			LIMIT 1
+			`,
+			[id],
+		);
+
+		const existing = existingResult.rows[0] as
+			| { selected_course: string | null; selected_center: string | null }
+			| undefined;
+
+		if (!existing) {
+			return NextResponse.json(
+				{ ok: false, message: "Registration not found." },
+				{ status: 404 },
+			);
+		}
+
+		const selectedCourse = String(existing.selected_course ?? "").trim();
+		const selectedCenter = String(existing.selected_center ?? "").trim();
+
+		const isLegacyCourse = (
+			LEGACY_COURSES as readonly string[]
+		).includes(selectedCourse);
+
+		const validationCourse = isLegacyCourse
+			? input.hasDisability === "Yes"
+				? DISABILITY_COURSES[0]
+				: ALL_COURSES[0]
+			: selectedCourse;
+
+		const parsed = registrationSchema.safeParse({
+			...input,
+			selectedCourse: validationCourse,
+			selectedCenter,
+		});
+
+		if (!parsed.success) {
+			return NextResponse.json(
+				{ ok: false, errors: parsed.error.flatten().fieldErrors },
+				{ status: 422 },
+			);
+		}
+
+		const d = parsed.data;
+		const courseToSave = selectedCourse || d.selectedCourse;
+		const centerToSave = selectedCenter || d.selectedCenter;
 
 		const values = [
 			d.fullName,
@@ -194,7 +212,7 @@ export async function PATCH(
 			n(d.pollingUnit),
 			n(d.residentialAddress),
 			courseToSave,
-			d.selectedCenter,
+			centerToSave,
 			d.hasDisability,
 			n(d.disabilityType),
 			n(d.highestQualification),

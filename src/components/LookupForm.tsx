@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 interface Registration {
+	id: string;
 	fullName: string;
 	email: string;
 	phoneNumber: string;
@@ -12,6 +14,7 @@ interface Registration {
 }
 
 const initialRegistration: Registration = {
+	id: "",
 	fullName: "",
 	email: "",
 	phoneNumber: "",
@@ -60,6 +63,7 @@ export function LookupForm() {
 
 			if (data.ok && data.found) {
 				setFoundRegistration({
+					id: data.registration.id ?? "",
 					fullName: data.registration.fullName,
 					email: data.registration.email,
 					phoneNumber: data.registration.phoneNumber,
@@ -236,6 +240,16 @@ export function LookupForm() {
 								<strong>{foundRegistration.timeFrame}</strong>
 							</div>
 						</div>
+
+						{foundRegistration.id && (
+							<Link
+								className='lookup-submit'
+								href={`/skill-up?id=${encodeURIComponent(foundRegistration.id)}`}
+								style={{ display: "inline-block", textAlign: "center", textDecoration: "none" }}
+							>
+								Edit this registration
+							</Link>
+						)}
 
 						<button type='button' className='lookup-submit' onClick={closeCard}>
 							Search another registration
