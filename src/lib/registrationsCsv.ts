@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { CsvError, readCsvFile, type CsvRow, writeCsvFile } from "./csv";
 
-export const REGISTRATIONS_CSV_PATH = path.join(
-	process.cwd(),
-	"data",
-	"registrations.csv",
-);
+// Storage key: local file path in "file" mode, R2 object key in "r2" mode.
+export const REGISTRATIONS_CSV_KEY =
+	process.env.REGISTRATIONS_CSV_KEY?.trim() || "data/registrations.csv";
+
+export const REGISTRATIONS_CSV_PATH = REGISTRATIONS_CSV_KEY;
 
 export const REGISTRATION_CSV_HEADERS = [
 	"id",

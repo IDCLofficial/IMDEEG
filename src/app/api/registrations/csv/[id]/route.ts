@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withCsvLock } from "@/lib/csv";
+import { withCsvMutation } from "@/lib/csv";
 import { csvErrorResponse } from "@/lib/csvApi";
 import {
 	REGISTRATIONS_CSV_PATH,
@@ -61,7 +61,7 @@ export async function PATCH(req: Request, { params }: Params) {
 		}
 		delete input.id;
 
-		const result = await withCsvLock(REGISTRATIONS_CSV_PATH, async () => {
+		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
 			const { rows } = await readRegistrationsCsv();
 			const index = findRegistrationIndex(rows, id);
 			if (index === -1) return { found: false as const };
@@ -92,7 +92,7 @@ export async function DELETE(_req: Request, { params }: Params) {
 	try {
 		const { id } = await params;
 
-		const result = await withCsvLock(REGISTRATIONS_CSV_PATH, async () => {
+		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
 			const { rows } = await readRegistrationsCsv();
 			const index = findRegistrationIndex(rows, id);
 			if (index === -1) return { found: false as const };

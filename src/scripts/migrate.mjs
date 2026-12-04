@@ -20,24 +20,30 @@ const client = new Client({
 try {
 	await client.connect();
 
-	const raw = await readFile(
+	const files = [
 		new URL("../db/schema.sql", import.meta.url),
-		"utf8",
-	);
+		new URL("../db/migrations/drop-imssbn-constraint.sql", import.meta.url),
+	];
 
-	const statements = raw
-		.split("\n")
-		.filter((line) => !line.trim().startsWith("--"))
-		.join("\n")
-		.split(";")
-		.map((s) => s.trim())
-		.filter(Boolean);
+	let total = 0;
+	for (const file of files) {
+		const raw = await readFile(file, "utf8");
+		const statements = raw
+			.split("\n")
+			.filter((line) => !line.trim().startsWith("--"))
+			.map((line) => line.replace(/\s+--.*$/, ""))
+			.join("\n")
+			.split(";")
+			.map((s) => s.trim())
+			.filter(Boolean);
 
-	for (const statement of statements) {
-		await client.query(statement);
+		for (const statement of statements) {
+			await client.query(statement);
+		}
+		total += statements.length;
 	}
 
-	console.log(`Done. Ran ${statements.length} statements.`);
+	console.log(`Done. Ran ${total} statements.`);
 } catch (error) {
 	console.error("Migration failed:", error);
 	process.exitCode = 1;

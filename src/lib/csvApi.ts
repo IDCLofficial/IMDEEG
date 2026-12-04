@@ -10,8 +10,14 @@ export function csvErrorResponse(error: unknown) {
 	}
 
 	console.error("CSV operation failed:", error);
-	return NextResponse.json(
-		{ ok: false, message: "CSV operation failed." },
-		{ status: 500 },
-	);
+
+	const showDetail =
+		process.env.NODE_ENV !== "production" ||
+		process.env.CSV_DEBUG === "true";
+	const message =
+		showDetail && error instanceof Error
+			? `CSV operation failed: ${error.message}`
+			: "CSV operation failed.";
+
+	return NextResponse.json({ ok: false, message }, { status: 500 });
 }

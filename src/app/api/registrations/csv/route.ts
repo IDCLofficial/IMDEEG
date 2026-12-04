@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withCsvLock } from "@/lib/csv";
+import { withCsvMutation } from "@/lib/csv";
 import { csvErrorResponse } from "@/lib/csvApi";
 import {
 	REGISTRATION_CSV_HEADERS,
@@ -118,7 +118,7 @@ export async function POST(req: Request) {
 			);
 		}
 
-		const result = await withCsvLock(REGISTRATIONS_CSV_PATH, async () => {
+		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
 			const { rows } = await readRegistrationsCsv();
 			const row = normalizeRegistrationRow(body as Record<string, unknown>, {
 				forCreate: true,

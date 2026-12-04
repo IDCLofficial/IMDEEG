@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CsvError, parseCsv, withCsvLock } from "@/lib/csv";
+import { CsvError, parseCsv, withCsvMutation } from "@/lib/csv";
 import { csvErrorResponse } from "@/lib/csvApi";
 import {
 	REGISTRATIONS_CSV_PATH,
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
 			seen.add(id);
 		}
 
-		const result = await withCsvLock(REGISTRATIONS_CSV_PATH, async () => {
+		const result = await withCsvMutation(REGISTRATIONS_CSV_PATH, async () => {
 			if (mode === "replace") {
 				await writeRegistrationsCsv(incoming);
 				return {

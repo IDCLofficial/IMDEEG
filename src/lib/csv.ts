@@ -1,11 +1,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import {
+	getCsvObjectVersion,
+	readCsvObject,
+	writeCsvObject,
+} from "../../lib/r2";
 
 export type CsvRow = Record<string, string>;
 
 type CsvCache = {
-	mtimeMs: number;
-	size: number;
+	version: string;
 	headers: string[];
 	rows: CsvRow[];
 };
@@ -21,6 +25,105 @@ export class CsvError extends Error {
 		this.name = "CsvError";
 		this.status = status;
 	}
+}
+
+class CsvConflictError extends CsvError {
+	constructor(message = "CSV was modified by another request.") {
+		super(message, 409);
+		this.name = "CsvConflictError";
+	}
+}
+
+function errorStatus(error: unknown): number | undefined {
+	return (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+		?.httpStatusCode;
+}
+
+function isNotFound(error: unknown): boolean {
+	const name = (error as { name?: string })?.name;
+	return errorStatus(error) === 404 || name === "NotFound" || name === "NoSuchKey";
+}
+
+type CsvStorage = {
+	name: string;
+	getVersion(key: string): Promise<string>;
+	readText(key: string): Promise<string>;
+	writeText(
+		key: string,
+		content: string,
+		expectedVersion?: string,
+	): Promise<string>;
+};
+
+const fileStorage: CsvStorage = {
+	name: "file",
+	async getVersion(key) {
+		const abs = path.resolve(process.cwd(), key);
+		try {
+			const stat = await fs.stat(abs);
+			return `${stat.mtimeMs}:${stat.size}`;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+				throw new CsvError(`CSV file not found: ${abs}`, 404);
+			}
+			throw error;
+		}
+	},
+	async readText(key) {
+		return fs.readFile(path.resolve(process.cwd(), key), "utf8");
+	},
+	async writeText(key, content) {
+		await atomicWrite(path.resolve(process.cwd(), key), content);
+		return fileStorage.getVersion(key);
+	},
+};
+
+const r2Storage: CsvStorage = {
+	name: "r2",
+	async getVersion(key) {
+		try {
+			return await getCsvObjectVersion(key);
+		} catch (error) {
+			if (isNotFound(error)) {
+				throw new CsvError(`CSV object not found in R2: ${key}`, 404);
+			}
+			throw error;
+		}
+	},
+	async readText(key) {
+		try {
+			return await readCsvObject(key);
+		} catch (error) {
+			if (isNotFound(error)) {
+				throw new CsvError(`CSV object not found in R2: ${key}`, 404);
+			}
+			throw error;
+		}
+	},
+	async writeText(key, content, expectedVersion) {
+		try {
+			return await writeCsvObject(key, content, expectedVersion);
+		} catch (error) {
+			if (errorStatus(error) === 412) {
+				throw new CsvConflictError();
+			}
+			if (isNotFound(error)) {
+				throw new CsvError(`CSV object not found in R2: ${key}`, 404);
+			}
+			throw error;
+		}
+	},
+};
+
+function getStorage(): CsvStorage {
+	const override = process.env.CSV_STORAGE?.trim().toLowerCase();
+	if (override === "r2") return r2Storage;
+	if (override === "file") return fileStorage;
+	return process.env.VERCEL ? r2Storage : fileStorage;
+}
+
+function cacheKey(storage: CsvStorage, key: string) {
+	return `${storage.name}:${key}`;
 }
 
 function normalizeNewlines(text: string) {
@@ -133,35 +236,27 @@ export function stringifyCsv(headers: string[], rows: CsvRow[]): string {
 	return `${lines.join("\n")}\n`;
 }
 
-async function readCache(filePath: string): Promise<CsvCache> {
-	const abs = path.resolve(filePath);
-	let stat;
-	try {
-		stat = await fs.stat(abs);
-	} catch (error) {
-		const err = error as NodeJS.ErrnoException;
-		if (err.code === "ENOENT") {
-			throw new CsvError(`CSV file not found: ${abs}`, 404);
-		}
-		throw error;
-	}
+async function readCache(key: string): Promise<CsvCache> {
+	const storage = getStorage();
+	const cacheId = cacheKey(storage, key);
+	const version = await storage.getVersion(key);
 
-	const cached = cache.get(abs);
-	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+	const cached = cache.get(cacheId);
+	if (cached && cached.version === version) {
 		return cached;
 	}
 
-	const text = normalizeNewlines(await fs.readFile(abs, "utf8"));
+	const text = normalizeNewlines(await storage.readText(key));
 	const { headers, rows } = parseCsv(text);
-	const next: CsvCache = { mtimeMs: stat.mtimeMs, size: stat.size, headers, rows };
-	cache.set(abs, next);
+	const next: CsvCache = { version, headers, rows };
+	cache.set(cacheId, next);
 	return next;
 }
 
 export async function readCsvFile(
-	filePath: string,
+	key: string,
 ): Promise<{ headers: string[]; rows: CsvRow[] }> {
-	const cached = await readCache(filePath);
+	const cached = await readCache(key);
 	return {
 		headers: [...cached.headers],
 		rows: cached.rows.map((r) => ({ ...r })),
@@ -197,49 +292,77 @@ async function atomicWrite(filePath: string, content: string) {
 }
 
 export async function writeCsvFile(
-	filePath: string,
+	key: string,
 	headers: string[],
 	rows: CsvRow[],
 ): Promise<void> {
-	const abs = path.resolve(filePath);
+	const storage = getStorage();
+	const cacheId = cacheKey(storage, key);
+	const expectedVersion = cache.get(cacheId)?.version;
 	const content = stringifyCsv(headers, rows);
-	await atomicWrite(abs, content);
-	const stat = await fs.stat(abs);
-	cache.set(abs, {
-		mtimeMs: stat.mtimeMs,
-		size: stat.size,
+	const version = await storage.writeText(key, content, expectedVersion);
+	cache.set(cacheId, {
+		version,
 		headers: [...headers],
 		rows: rows.map((r) => ({ ...r })),
 	});
 }
 
 export async function withCsvLock<T>(
-	filePath: string,
+	key: string,
 	fn: () => Promise<T>,
 ): Promise<T> {
-	const abs = path.resolve(filePath);
-	const previous = locks.get(abs) ?? Promise.resolve();
+	const lockKey = cacheKey(getStorage(), key);
+	const previous = locks.get(lockKey) ?? Promise.resolve();
 	let release!: () => void;
 	const current = new Promise<void>((resolve) => {
 		release = resolve;
 	});
 	const tail = previous.then(() => current);
-	locks.set(abs, tail);
+	locks.set(lockKey, tail);
 
 	await previous.catch(() => undefined);
 	try {
 		return await fn();
 	} finally {
 		release();
-		if (locks.get(abs) === tail) {
-			locks.delete(abs);
+		if (locks.get(lockKey) === tail) {
+			locks.delete(lockKey);
 		}
 	}
 }
 
-export function clearCsvCache(filePath?: string) {
-	if (filePath) {
-		cache.delete(path.resolve(filePath));
+export async function withCsvMutation<T>(
+	key: string,
+	fn: () => Promise<T>,
+): Promise<T> {
+	const storage = getStorage();
+	const cacheId = cacheKey(storage, key);
+	const maxAttempts = 3;
+
+	return withCsvLock(key, async () => {
+		for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+			try {
+				return await fn();
+			} catch (error) {
+				if (error instanceof CsvConflictError && attempt < maxAttempts) {
+					cache.delete(cacheId);
+					continue;
+				}
+				throw error;
+			}
+		}
+
+		throw new CsvConflictError(
+			"CSV update could not be applied due to concurrent changes.",
+		);
+	});
+}
+
+export function clearCsvCache(key?: string) {
+	if (key) {
+		cache.delete(`file:${key}`);
+		cache.delete(`r2:${key}`);
 		return;
 	}
 	cache.clear();

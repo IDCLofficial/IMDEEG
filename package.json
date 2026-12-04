@@ -15,6 +15,7 @@
 		"email:skillup-cohort5-next-steps": "node --env-file=.env.local scripts/send-skillup-cohort5-next-steps.mjs",
 		"db:migrate": "node --env-file-if-exists=.env.local src/scripts/migrate.mjs",
 		"csv:export": "node --env-file-if-exists=.env.local scripts/export-registrations-csv.mjs",
+		"csv:seed-r2": "node --env-file-if-exists=.env.local scripts/seed-registrations-csv-r2.mjs",
 		"zod": "^3.23.8"
 	},
 	"dependencies": {
