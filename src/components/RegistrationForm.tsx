@@ -101,7 +101,6 @@ const INITIAL: Values = {
 	ageBracket: "",
 	maritalStatus: "",
 	nin: "",
-	imssbn: "",
 	stateOfOrigin: "Imo",
 	localGovernment: "",
 	town: "",
@@ -139,7 +138,6 @@ const STEPS = [
 			"ageBracket",
 			"maritalStatus",
 			"nin",
-			"imssbn",
 			"hasDisability",
 			"disabilityType",
 			"bankName",
@@ -998,19 +996,6 @@ export function RegistrationForm({
 								{...bind("nin", true)}
 								inputMode='numeric'
 								maxLength={11}
-								autoComplete='off'
-							/>
-						</Field>
-						<Field
-							error={errors.imssbn}
-							name='imssbn'
-							label='IMSSBN number'
-							hint='10 digits'
-						>
-							<input
-								{...bind("imssbn", true)}
-								inputMode='numeric'
-								maxLength={10}
 								autoComplete='off'
 							/>
 						</Field>

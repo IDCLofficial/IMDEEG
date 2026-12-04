@@ -82,10 +82,6 @@ export const registrationSchema = z
 			.string()
 			.trim()
 			.regex(/^\d{11}$/, "NIN must be exactly 11 digits"),
-		imssbn: z
-			.string()
-			.trim()
-			.regex(/^\d{10}$/, "IMSSBN must be exactly 10 digits"),
 
 		localGovernment: z
 			.string()

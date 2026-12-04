@@ -45,7 +45,7 @@ export default function Home() {
 							<div>
 								<span>Have ready</span>
 								<strong>
-									Your NIN, IMSSBN, working phone number and email address
+									Your NIN, working phone number and email address
 								</strong>
 							</div>
 						</div>

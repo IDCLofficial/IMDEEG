@@ -171,7 +171,6 @@ export function checkPreviousCohortEligibility(
 		{ field: "email", value: getEmail(applicant), read: getEmail },
 		{ field: "phoneNumber", value: getPhone(applicant), read: getPhone },
 		{ field: "nin", value: getNin(applicant), read: getNin },
-		{ field: "imssbn", value: getImssbn(applicant), read: getImssbn },
 	];
 
 	for (const identity of identities) {

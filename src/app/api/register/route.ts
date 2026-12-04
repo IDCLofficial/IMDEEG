@@ -85,7 +85,6 @@ export async function POST(req: Request) {
 			n(d.maritalStatus),
 			n(d.stateOfOrigin),
 			d.nin,
-			d.imssbn,
 			d.localGovernment,
 			d.town,
 			d.ward,
@@ -113,7 +112,7 @@ export async function POST(req: Request) {
 			`
 			INSERT INTO registrations (
 				full_name, phone_number, email, gender, age_bracket,
-				marital_status, state_of_origin, nin, imssbn,
+				marital_status, state_of_origin, nin,
 				local_government, town, ward, residential_address,
 				polling_unit, selected_course, selected_center, time_frame,
 				has_disability, disability_type, bank_name, account_number,
@@ -186,7 +185,6 @@ export async function POST(req: Request) {
 				{ field: string; label: string }
 			> = {
 				registrations_nin_key: { field: "nin", label: "NIN" },
-				registrations_imssbn_key: { field: "imssbn", label: "IMSSBN" },
 				registrations_email_key: {
 					field: "email",
 					label: "Email address",

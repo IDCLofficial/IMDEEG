@@ -32,7 +32,6 @@ export async function POST(req: Request) {
 				email: text(applicant.email),
 				phoneNumber: text(applicant.phoneNumber),
 				nin: text(applicant.nin),
-				imssbn: text(applicant.imssbn),
 			},
 			previousEntries,
 		);

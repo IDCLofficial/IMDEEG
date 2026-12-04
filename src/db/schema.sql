@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS registrations (
   marital_status        TEXT,
   state_of_origin       TEXT,
   nin                   CHAR(11) NOT NULL,
-  imssbn                TEXT NOT NULL,
+  imssbn                TEXT,
 
   -- location
   local_government      TEXT NOT NULL,
@@ -50,8 +50,6 @@ CREATE TABLE IF NOT EXISTS registrations (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS registrations_nin_key ON registrations (nin);
-
-CREATE UNIQUE INDEX IF NOT EXISTS registrations_imssbn_key ON registrations (imssbn);
 
 CREATE INDEX IF NOT EXISTS registrations_course_idx ON registrations (selected_course);
 
