@@ -151,7 +151,6 @@ export async function POST(req: Request) {
 				email: d.email,
 				reference,
 				editUrl,
-				center: d.selectedCenter,
 			});
 
 			if (emailResult.ok) {
