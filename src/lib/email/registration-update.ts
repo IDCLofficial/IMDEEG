@@ -16,14 +16,12 @@ export function buildEditRegistrationUrl(siteUrl: string, registrationId: string
 export function buildRegistrationUpdateHtml({
 	firstName,
 	editUrl,
-	center,
 }: {
 	firstName: string;
 	editUrl: string;
-	center?: string;
 }) {
 	const safeFirstName = escapeHtml(firstName || "there");
-	const whatsappGroups = buildWhatsAppGroupsHtml({ center });
+	const whatsappGroups = buildWhatsAppGroupsHtml();
 
 	return `<!doctype html>
 <html lang="en">
@@ -63,14 +61,12 @@ export function buildRegistrationUpdateHtml({
 export function buildRegistrationUpdateText({
 	firstName,
 	editUrl,
-	center,
 }: {
 	firstName: string;
 	editUrl: string;
-	center?: string;
 }) {
 	const name = firstName || "there";
-	const whatsappGroups = buildWhatsAppGroupsText({ center });
+	const whatsappGroups = buildWhatsAppGroupsText();
 
 	return `Dear ${name},
 

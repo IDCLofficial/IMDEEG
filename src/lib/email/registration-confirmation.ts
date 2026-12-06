@@ -10,17 +10,15 @@ export function buildRegistrationConfirmationHtml({
 	firstName,
 	reference,
 	editUrl,
-	center,
 }: {
 	firstName: string;
 	reference: string;
 	editUrl: string;
-	center?: string;
 }) {
 	const safeFirstName = escapeHtml(firstName || "there");
 	const safeReference = escapeHtml(reference);
 	const safeEditUrl = escapeHtml(editUrl);
-	const whatsappGroups = buildWhatsAppGroupsHtml({ center });
+	const whatsappGroups = buildWhatsAppGroupsHtml();
 
 	return `<!doctype html>
 <html lang="en">
@@ -63,15 +61,13 @@ export function buildRegistrationConfirmationText({
 	firstName,
 	reference,
 	editUrl,
-	center,
 }: {
 	firstName: string;
 	reference: string;
 	editUrl: string;
-	center?: string;
 }) {
 	const name = firstName || "there";
-	const whatsappGroups = buildWhatsAppGroupsText({ center });
+	const whatsappGroups = buildWhatsAppGroupsText();
 
 	return `Dear ${name},
 
@@ -107,68 +103,61 @@ export async function sendRegistrationConfirmation({
 	email,
 	reference,
 	editUrl,
-	center,
 }: {
 	id: string;
 	fullName: string;
 	email: string;
 	reference: string;
 	editUrl: string;
-	center?: string;
 }): Promise<ConfirmationSendResult> {
 	const apiKey = process.env.RESEND_API_KEY?.trim();
 	if (!apiKey) {
-		return {
-			ok: false,
-			skipped: true,
-			error: "RESEND_API_KEY is not set.",
-		};
+		return { ok: false, skipped: true, error: "RESEND_API_KEY is not set." };
 	}
 
 	const from =
-		process.env.EMAIL_FROM?.trim() ||
-		"SkillUp Imo <no-reply@mdeeg.im.gov.ng>";
-	const replyTo =
-		process.env.EMAIL_REPLY_TO?.trim() || "contact@mdeeg.im.gov.ng";
+		process.env.EMAIL_FROM?.trim() || "SkillUp Imo <no-reply@mdeeg.im.gov.ng>";
+	const replyTo = process.env.EMAIL_REPLY_TO?.trim() || "contact@mdeeg.im.gov.ng";
+	const resend = new Resend(apiKey);
 	const firstName = getFirstName(fullName);
 
 	const payload = {
 		from,
 		to: email,
 		subject: REGISTRATION_CONFIRMATION_SUBJECT,
-		html: buildRegistrationConfirmationHtml({ firstName, reference, editUrl, center }),
-		text: buildRegistrationConfirmationText({ firstName, reference, editUrl, center }),
+		html: buildRegistrationConfirmationHtml({ firstName, reference, editUrl }),
+		text: buildRegistrationConfirmationText({ firstName, reference, editUrl }),
 		replyTo,
 		tags: [{ name: "campaign", value: "registration-confirmation" }],
 	};
 
-	const resend = new Resend(apiKey);
-
-	// Single attempt with timeout — a slow or failing Resend call must not
-	// block the registration response.
 	try {
-		const result = await resend.emails.send(payload, {
-			idempotencyKey: `registration-confirmation-${id}`,
-			signal: AbortSignal.timeout(10_000),
-		});
+		const { data, error } = await resend.emails.send(payload);
 
-		if (!result.error) {
-			return { ok: true, id: result.data?.id };
+		if (error) {
+			console.error("Registration confirmation email failed:", {
+				registrationId: id,
+				email,
+				message: error.message,
+			});
+			return { ok: false, error: error.message };
 		}
 
-		return {
-			ok: false,
-			error: result.error.message || "Resend rejected the confirmation email.",
-		};
+		console.log("Registration confirmation email sent:", {
+			registrationId: id,
+			email,
+			emailId: data?.id,
+		});
+
+		return { ok: true, id: data?.id };
 	} catch (error) {
-		// Timeout or other error — caller (register route) will roll back the registration.
-		return {
-			ok: false,
-			error: error instanceof DOMException && error.name === "TimeoutError"
-				? "Confirmation email timed out."
-				: error instanceof Error
-					? error.message
-					: "Confirmation email failed.",
-		};
+		const message =
+			error instanceof Error ? error.message : "Unknown email error";
+		console.error("Registration confirmation email error:", {
+			registrationId: id,
+			email,
+			message,
+		});
+		return { ok: false, error: message };
 	}
 }

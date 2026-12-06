@@ -159,12 +159,11 @@ function getLimit(raw: unknown) {
 function getEmailBody(row: RecipientRow, siteUrl: string) {
 	const editUrl = buildEditRegistrationUrl(siteUrl, row.id);
 	const firstName = getFirstName(row.full_name);
-	const center = row.selected_center ?? undefined;
 	return {
 		editUrl,
 		firstName,
-		html: buildRegistrationUpdateHtml({ firstName, editUrl, center }),
-		text: buildRegistrationUpdateText({ firstName, editUrl, center }),
+		html: buildRegistrationUpdateHtml({ firstName, editUrl }),
+		text: buildRegistrationUpdateText({ firstName, editUrl }),
 	};
 }
 
