@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { timingSafeEqual } from "node:crypto";
-import { getDb } from "@/lib/db";
 import {
 	REGISTRATION_UPDATE_SUBJECT,
 	buildEditRegistrationUrl,
@@ -9,6 +8,15 @@ import {
 	buildRegistrationUpdateText,
 } from "@/lib/email/registration-update";
 import { getFirstName, maskEmail } from "@/lib/email/format";
+import {
+	countBroadcastRemaining,
+	getBroadcastById,
+	getBroadcastCounts,
+	getBroadcastFirstAny,
+	getBroadcastRecipients,
+	getBroadcastSample,
+	markRegistrationEmailConfirmed,
+} from "@/lib/registrationStore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -182,86 +190,35 @@ function emailPayload(row: RecipientRow, config: BroadcastConfig, siteUrl: strin
 
 
 async function totalRecipients() {
-	const db = getDb();
-	const result = await db.query(`
-		SELECT count(*)::int AS total
-		FROM registrations
-		WHERE btrim(email) <> ''
-	`);
-	return Number(result.rows[0]?.total ?? 0);
+	const counts = await getBroadcastCounts({});
+	return counts.total;
 }
 
 async function pendingRecipients() {
-	const db = getDb();
-	const result = await db.query(`
-		SELECT count(*)::int AS pending
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND completed_registration = FALSE
-	`);
-	return Number(result.rows[0]?.pending ?? 0);
+	const counts = await getBroadcastCounts({});
+	return counts.pending;
 }
 
 async function alreadyEmailedRecipients() {
-	const db = getDb();
-	const result = await db.query(`
-		SELECT count(*)::int AS already_emailed
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND email_confirmed = TRUE
-	`);
-	return Number(result.rows[0]?.already_emailed ?? 0);
+	const counts = await getBroadcastCounts({});
+	return counts.alreadyEmailed;
 }
 
 async function completedRecipients() {
-	const db = getDb();
-	const result = await db.query(`
-		SELECT count(*)::int AS completed
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND completed_registration = TRUE
-	`);
-	return Number(result.rows[0]?.completed ?? 0);
+	const counts = await getBroadcastCounts({});
+	return counts.completed;
 }
 
 async function audienceRecipients(audience: Audience) {
 	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
-	const db = getDb();
-
-	const result = await db.query(
-		`
-			SELECT count(*)::int AS total
-			FROM registrations
-			WHERE btrim(email) <> ''
-			AND ($1::boolean OR completed_registration = FALSE)
-			AND ($2::boolean OR email_confirmed = FALSE)
-		`,
-		[includeCompleted, !onlyUnsent],
-	);
-
-	return Number(result.rows[0]?.total ?? 0);
+	const counts = await getBroadcastCounts({ includeCompleted, onlyUnsent, unsentField: "email_confirmed" });
+	return counts.audienceCount;
 }
 
 async function countRemaining(cursor: Cursor, audience: Audience) {
 	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
-	const db = getDb();
-
-	const result = await db.query(
-		`
-			SELECT count(*)::int AS remaining
-			FROM registrations
-			WHERE btrim(email) <> ''
-			AND ($1::boolean OR completed_registration = FALSE)
-			AND ($2::boolean OR email_confirmed = FALSE)
-			AND (created_at, id) > ($3::timestamptz, $4::uuid)
-		`,
-		[includeCompleted, !onlyUnsent, cursor.createdAt, cursor.id],
-	);
-
-	return Number(result.rows[0]?.remaining ?? 0);
+	return countBroadcastRemaining({ cursor, includeCompleted, onlyUnsent, unsentField: "email_confirmed" });
 }
-
-
 
 /**
  * Campaign audience: every record that has not completed the current
@@ -279,46 +236,8 @@ async function nextRecipients(
 	audience: Audience,
 ) {
 	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
-	const db = getDb();
-
-	const baseQuery = `
-		SELECT id, full_name, email, selected_center, created_at
-		FROM registrations
-		WHERE btrim(email) <> ''
-		AND ($1::boolean OR completed_registration = FALSE)
-		AND ($2::boolean OR email_confirmed = FALSE)
-	`;
-
-	if (cursor) {
-		const result = await db.query<RecipientRow>(
-			`
-				${baseQuery}
-				AND (created_at, id) > ($3::timestamptz, $4::uuid)
-				ORDER BY created_at, id
-				LIMIT $5
-			`,
-			[
-				includeCompleted,
-				!onlyUnsent,
-				cursor.createdAt,
-				cursor.id,
-				limit,
-			],
-		);
-
-		return result.rows;
-	}
-
-	const result = await db.query<RecipientRow>(
-		`
-			${baseQuery}
-			ORDER BY created_at, id
-			LIMIT $3
-		`,
-		[includeCompleted, !onlyUnsent, limit],
-	);
-
-	return result.rows;
+	const rows = await getBroadcastRecipients({ limit, cursor, includeCompleted, onlyUnsent, unsentField: "email_confirmed" });
+	return rows as unknown as RecipientRow[];
 }
 
 
@@ -326,32 +245,16 @@ async function previewResponse(
 	config: BroadcastConfig,
 	audience: Audience,
 ) {
-	const db = getDb();
 	const { includeCompleted, onlyUnsent } = audienceFlags(audience);
-
-	const [total, pending, alreadyEmailed, completed, audienceCount] =
+	const [total, pending, alreadyEmailed, completed, audienceCount, sampleRows] =
 		await Promise.all([
 			totalRecipients(),
 			pendingRecipients(),
 			alreadyEmailedRecipients(),
 			completedRecipients(),
 			audienceRecipients(audience),
+			getBroadcastSample({ includeCompleted, onlyUnsent, unsentField: "email_confirmed", limit: 3 }),
 		]);
-
-	const sampleResult = await db.query<RecipientRow>(
-		`
-			SELECT id, full_name, email, selected_center, created_at
-			FROM registrations
-			WHERE btrim(email) <> ''
-			AND ($1::boolean OR completed_registration = FALSE)
-			AND ($2::boolean OR email_confirmed = FALSE)
-			ORDER BY created_at, id
-			LIMIT 3
-		`,
-		[includeCompleted, !onlyUnsent],
-	);
-
-	const sampleRows = sampleResult.rows;
 
 	return {
 		ok: true,
@@ -399,100 +302,45 @@ async function sendBatch(
 
 async function sendTest(
 	config: BroadcastConfig,
-	req: Request,
+	_req: Request,
 	body: Record<string, unknown>,
 ) {
 	const to = typeof body.to === "string" ? body.to.trim() : "";
 	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-		return NextResponse.json(
-			{ ok: false, message: "Provide a valid `to` email address." },
-			{ status: 400 },
-		);
+		return NextResponse.json({ ok: false, message: "Provide a valid `to` email address." }, { status: 400 });
 	}
 
-	
-const db = getDb();
-const registrationId =
-	typeof body.registrationId === "string" ? body.registrationId : "";
-
-let rows: RecipientRow[] = [];
-
-if (registrationId) {
-	if (!UUID_PATTERN.test(registrationId)) {
-		return NextResponse.json(
-			{ ok: false, message: "Invalid registration id." },
-			{ status: 400 },
-		);
+	const registrationId = typeof body.registrationId === "string" ? body.registrationId : "";
+	let sample: RecipientRow | null = null;
+	if (registrationId) {
+		if (!UUID_PATTERN.test(registrationId)) {
+			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 400 });
+		}
+		sample = (await getBroadcastById(registrationId)) as unknown as RecipientRow | null;
+	} else {
+		sample = (await getBroadcastFirstAny()) as unknown as RecipientRow | null;
 	}
 
-	const result = await db.query<RecipientRow>(
-		`
-			SELECT id, full_name, email, selected_center, created_at
-			FROM registrations
-			WHERE id = $1::uuid
-			LIMIT 1
-		`,
-		[registrationId],
-	);
-
-	rows = result.rows;
-} else {
-	const result = await db.query<RecipientRow>(`
-		SELECT id, full_name, email, selected_center, created_at
-		FROM registrations
-		WHERE btrim(email) <> ''
-		ORDER BY created_at, id
-		LIMIT 1
-	`);
-
-	rows = result.rows;
-}
-
-
-	const sample = rows[0];
 	if (!sample) {
-		return NextResponse.json(
-			{ ok: false, message: "No registration is available to test with." },
-			{ status: 404 },
-		);
+		return NextResponse.json({ ok: false, message: "No registration is available to test with." }, { status: 404 });
 	}
 
 	const resend = new Resend(config.apiKey);
-	const siteUrl = getSiteUrl(req);
-	const payload = emailPayload(sample, config, siteUrl);
+	const payload = emailPayload(sample, config, getSiteUrl(_req));
 	const result = await resend.batch.send([{ ...payload, to }], {
 		batchValidation: "permissive",
 		idempotencyKey: `${CAMPAIGN_TAG}-test-${Date.now()}`,
 	});
 
 	if (result.error) {
-		return NextResponse.json(
-			{
-				ok: false,
-				message: result.error.message || "Resend rejected the test email.",
-			},
-			{ status: 502 },
-		);
+		return NextResponse.json({ ok: false, message: result.error.message || "Resend rejected the test email." }, { status: 502 });
 	}
-
 	const batchErrors = result.data?.errors ?? [];
 	if (batchErrors.length > 0) {
-		return NextResponse.json(
-			{
-				ok: false,
-				message: batchErrors[0]?.message || "Resend rejected the test email.",
-			},
-			{ status: 502 },
-		);
+		return NextResponse.json({ ok: false, message: batchErrors[0]?.message || "Resend rejected the test email." }, { status: 502 });
 	}
 
-	return NextResponse.json({
-		ok: true,
-		mode: "test",
-		sent: 1,
-		to,
-		firstName: getFirstName(sample.full_name),
-	});
+	return NextResponse.json({ ok: true, mode: "test", sent: 1, to, firstName: getFirstName(sample.full_name) });
 }
 
 async function sendChunk(
@@ -553,7 +401,6 @@ async function sendChunk(
 	}
 
 	const resend = new Resend(config.apiKey);
-	const db = getDb();
 	const siteUrl = getSiteUrl(req);
 	const failures: Failure[] = [];
 	let sent = 0;
@@ -589,26 +436,20 @@ async function sendChunk(
 				.filter((_row, rowIndex) => !failedIndexes.has(rowIndex))
 				.map((row) => row.id);
 
-			
-if (successfulIds.length > 0) {
-	try {
-		// Audit trail only: this flag is not part of the audience
-		// filter, so it never removes anyone from a later run.
-		await db.query(
-			`
-				UPDATE registrations
-				SET email_confirmed = TRUE
-				WHERE id = ANY($1::uuid[])
-			`,
-			[successfulIds],
-		);
-	} catch (error) {
-		console.error(
-			"Could not mark broadcast recipients as email_confirmed:",
-			error,
-		);
-	}
-}
+			if (successfulIds.length > 0) {
+				try {
+					// Audit trail only: this flag is not part of the audience
+					// filter, so it never removes anyone from a later run.
+					for (const sentId of successfulIds) {
+						await markRegistrationEmailConfirmed(sentId);
+					}
+				} catch (error) {
+					console.error(
+						"Could not mark broadcast recipients as email_confirmed:",
+						error,
+					);
+				}
+			}
 
 
 			lastCompleted = last;

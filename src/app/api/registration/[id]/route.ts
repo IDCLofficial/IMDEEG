@@ -1,343 +1,195 @@
-
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import {
-	ALL_COURSES,
-	DISABILITY_COURSES,
-	LEGACY_COURSES,
-} from "@/lib/constants";
 import { registrationSchema } from "@/lib/validation";
+import { isBlockedNin } from "@/lib/blockedNins";
+import {
+	checkPreviousCohortEligibility,
+	loadPreviousCohortEntries,
+} from "@/lib/cohortEligibility";
+import {
+	getRegistrationById,
+	isValidRegistrationId,
+	registrationStoreErrorToResponse,
+	updateRegistration,
+} from "@/lib/registrationStore";
 
 export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
-const UUID_PATTERN =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const n = <T>(v: T | undefined) => v ?? null;
 
-const n = <T>(value: T | undefined) => value ?? null;
+function buildEditRegistrationUrl(siteUrl: string, registrationId: string) {
+	return `${siteUrl.replace(/\/+$/, "")}/skill-up?id=${encodeURIComponent(registrationId)}`;
+}
 
-const referenceFor = (id: string) =>
-	"SKILLUP-" + String(id).slice(0, 8).toUpperCase();
+function getSiteUrl(req: Request) {
+	const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+	if (configured) return configured.replace(/\/+$/, "");
+	return new URL(req.url).origin;
+}
 
-export async function GET(
-	_req: Request,
-	{ params }: { params: Promise<{ id: string }> },
-) {
-	const { id } = await params;
+type RouteContext = {
+	params: Promise<{ id: string }>;
+};
 
-	if (!UUID_PATTERN.test(id)) {
-		return NextResponse.json(
-			{ ok: false, message: "Invalid registration id." },
-			{ status: 400 },
-		);
-	}
+function mapRegistration(row: Record<string, unknown>) {
+	return {
+		id: row.id,
+		fullName: row.full_name,
+		phoneNumber: row.phone_number,
+		email: row.email,
+		gender: row.gender,
+		ageBracket: row.age_bracket,
+		maritalStatus: row.marital_status,
+		stateOfOrigin: row.state_of_origin,
+		nin: row.nin,
+		localGovernment: row.local_government,
+		town: row.town,
+		ward: row.ward,
+		residentialAddress: row.residential_address,
+		pollingUnit: row.polling_unit,
+		selectedCourse: row.selected_course,
+		selectedCenter: row.selected_center,
+		timeFrame: row.time_frame,
+		hasDisability: String(row.has_disability) === "true",
+		disabilityType: row.disability_type,
+		bankName: row.bank_name,
+		accountNumber: row.account_number,
+		highestQualification: row.highest_qualification,
+		courseOfStudy: row.course_of_study,
+		institution: row.institution,
+		digitalSkills: row.digital_skills,
+		nokName: row.nok_name,
+		nokPhone: row.nok_phone,
+		nokNin: row.nok_nin,
+		nokRelationship: row.nok_relationship,
+		status: row.status,
+		emailConfirmed: String(row.email_confirmed) === "true",
+		completedRegistration: String(row.completed_registration) === "true",
+		createdAt: row.created_at,
+		updatedAt: row.updated_at,
+	};
+}
 
+export async function GET(_req: Request, context: RouteContext) {
 	try {
-		const db = getDb();
-
-		const result = await db.query(
-			`
-			SELECT
-				id, full_name, phone_number, email, gender, age_bracket,
-				marital_status, state_of_origin, nin,
-				local_government, town, ward, polling_unit,
-				residential_address, selected_course, selected_center,
-				time_frame, has_disability, disability_type,
-				bank_name, account_number, highest_qualification,
-				course_of_study, institution, digital_skills,
-				nok_name, nok_phone, nok_nin, nok_relationship,
-				status, created_at, email_confirmed, completed_registration
-			FROM registrations
-			WHERE id = $1::uuid
-			LIMIT 1
-			`,
-			[id],
-		);
-
-		const row = result.rows[0];
-
-		if (!row) {
-			return NextResponse.json(
-				{ ok: false, message: "Registration not found." },
-				{ status: 404 },
-			);
+		const { id } = await context.params;
+		if (!isValidRegistrationId(id)) {
+			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 400 });
 		}
-
-		return NextResponse.json({
-			ok: true,
-			registration: {
-				id: row.id,
-				fullName: row.full_name ?? "",
-				phoneNumber: row.phone_number ?? "",
-				email: row.email ?? "",
-				gender: row.gender ?? "",
-				ageBracket: row.age_bracket ?? "",
-				maritalStatus: row.marital_status ?? "",
-				stateOfOrigin: row.state_of_origin ?? "Imo",
-				nin: row.nin ?? "",
-				localGovernment: row.local_government ?? "",
-				town: row.town ?? "",
-				ward: row.ward ?? "",
-				pollingUnit: row.polling_unit ?? "",
-				residentialAddress: row.residential_address ?? "",
-				selectedCourse: row.selected_course ?? "",
-				selectedCenter: row.selected_center ?? "",
-				timeFrame: row.time_frame ?? "",
-				hasDisability: row.has_disability ?? "",
-				disabilityType: row.disability_type ?? "",
-				bankName: row.bank_name ?? "",
-				accountNumber: row.account_number ?? "",
-				highestQualification: row.highest_qualification ?? "",
-				courseOfStudy: row.course_of_study ?? "",
-				institution: row.institution ?? "",
-				digitalSkills: row.digital_skills ?? "",
-				nokName: row.nok_name ?? "",
-				nokPhone: row.nok_phone ?? "",
-				nokNin: row.nok_nin ?? "",
-				nokRelationship: row.nok_relationship ?? "",
-				status: row.status ?? "pending",
-				emailConfirmed: Boolean(row.email_confirmed),
-				completedRegistration: Boolean(row.completed_registration),
-				reference: referenceFor(row.id),
-			},
-		});
-	} catch (error) {
-		console.error("Error loading registration:", error);
-
-		return NextResponse.json(
-			{ ok: false, message: "Failed to load this registration." },
-			{ status: 500 },
-		);
+		const registration = await getRegistrationById(id);
+		if (!registration) {
+			return NextResponse.json({ ok: false, message: "Registration not found." }, { status: 404 });
+		}
+		return NextResponse.json({ ok: true, registration: mapRegistration(registration as unknown as Record<string, unknown>) });
+	} catch (err: unknown) {
+		const e = err as { code?: string };
+		if (e?.code === "22P02") {
+			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 400 });
+		}
+		const mapped = registrationStoreErrorToResponse(err);
+		if (mapped) return NextResponse.json(mapped.body, { status: mapped.status });
+		console.error("Error loading registration:", err);
+		return NextResponse.json({ ok: false, message: "Failed to load registration." }, { status: 500 });
 	}
 }
 
-export async function PATCH(
-	req: Request,
-	{ params }: { params: Promise<{ id: string }> },
-) {
-	const { id } = await params;
-
-	if (!UUID_PATTERN.test(id)) {
-		return NextResponse.json(
-			{ ok: false, message: "Invalid registration id." },
-			{ status: 400 },
-		);
-	}
-
+export async function PATCH(req: Request, context: RouteContext) {
 	let body: unknown;
-
 	try {
 		body = await req.json();
 	} catch {
-		return NextResponse.json(
-			{ ok: false, message: "Invalid request." },
-			{ status: 400 },
-		);
+		return NextResponse.json({ ok: false, message: "Invalid request." }, { status: 400 });
 	}
 
-	if (!body || typeof body !== "object" || Array.isArray(body)) {
-		return NextResponse.json(
-			{ ok: false, message: "Invalid request." },
-			{ status: 400 },
-		);
+	const parsed = registrationSchema.safeParse(body);
+	if (!parsed.success) {
+		return NextResponse.json({ ok: false, errors: parsed.error.flatten().fieldErrors }, { status: 422 });
 	}
 
-	const input = body as Record<string, unknown>;
+	const d = parsed.data;
+	if (d.website) return NextResponse.json({ ok: true, ignored: true });
 
 	try {
-		const db = getDb();
-		const existingResult = await db.query(
-			`
-			SELECT selected_course, selected_center
-			FROM registrations
-			WHERE id = $1::uuid
-			LIMIT 1
-			`,
-			[id],
-		);
-
-		const existing = existingResult.rows[0] as
-			| { selected_course: string | null; selected_center: string | null }
-			| undefined;
-
+		const { id } = await context.params;
+		if (!isValidRegistrationId(id)) {
+			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 400 });
+		}
+		const existing = await getRegistrationById(id);
 		if (!existing) {
-			return NextResponse.json(
-				{ ok: false, message: "Registration not found." },
-				{ status: 404 },
-			);
+			return NextResponse.json({ ok: false, message: "Registration not found." }, { status: 404 });
 		}
 
-		const selectedCourse = String(existing.selected_course ?? "").trim();
-		const selectedCenter = String(existing.selected_center ?? "").trim();
+		const existingCourse = String(existing.selected_course ?? "");
+		const existingCenter = String(existing.selected_center ?? "");
+		const requestedCourse = d.selectedCourse;
+		const requestedCenter = d.selectedCenter;
 
-		const isLegacyCourse = (
-			LEGACY_COURSES as readonly string[]
-		).includes(selectedCourse);
-
-		const validationCourse = isLegacyCourse
-			? input.hasDisability === "Yes"
-				? DISABILITY_COURSES[0]
-				: ALL_COURSES[0]
-			: selectedCourse;
-
-		const parsed = registrationSchema.safeParse({
-			...input,
-			selectedCourse: validationCourse,
-			selectedCenter,
-		});
-
-		if (!parsed.success) {
+		if ((requestedCourse && requestedCourse !== existingCourse) || (requestedCenter && requestedCenter !== existingCenter)) {
 			return NextResponse.json(
-				{ ok: false, errors: parsed.error.flatten().fieldErrors },
+				{
+					ok: false,
+					errors: {
+						...(requestedCourse && requestedCourse !== existingCourse ? { selectedCourse: ["Course cannot be changed after registration."] } : {}),
+						...(requestedCenter && requestedCenter !== existingCenter ? { selectedCenter: ["Centre cannot be changed after registration."] } : {}),
+					},
+				},
 				{ status: 422 },
 			);
 		}
 
-		const d = parsed.data;
-		const courseToSave = selectedCourse || d.selectedCourse;
-		const centerToSave = selectedCenter || d.selectedCenter;
-
-		const values = [
-			d.fullName,
-			d.phoneNumber,
-			d.email,
-			d.gender,
-			d.ageBracket,
-			n(d.maritalStatus),
-			n(d.stateOfOrigin),
-			d.nin,
-			d.localGovernment,
-			d.town,
-			d.ward,
-			n(d.pollingUnit),
-			n(d.residentialAddress),
-			courseToSave,
-			centerToSave,
-			d.hasDisability,
-			n(d.disabilityType),
-			n(d.highestQualification),
-			n(d.courseOfStudy),
-			n(d.institution),
-			n(d.digitalSkills),
-			n(d.bankName),
-			n(d.accountNumber),
-			n(d.nokName),
-			n(d.nokPhone),
-			n(d.nokNin),
-			n(d.nokRelationship),
-			id,
-		];
-
-		const result = await db.query(
-			`
-			UPDATE registrations SET
-				full_name = $1,
-				phone_number = $2,
-				email = $3,
-				gender = $4,
-				age_bracket = $5,
-				marital_status = $6,
-				state_of_origin = $7,
-				nin = $8,
-				local_government = $9,
-				town = $10,
-				ward = $11,
-				polling_unit = $12,
-				residential_address = $13,
-				selected_course = $14,
-				selected_center = $15,
-				has_disability = $16,
-				disability_type = $17,
-				highest_qualification = $18,
-				course_of_study = $19,
-				institution = $20,
-				digital_skills = $21,
-				bank_name = $22,
-				account_number = $23,
-				nok_name = $24,
-				nok_phone = $25,
-				nok_nin = $26,
-				nok_relationship = $27,
-				completed_registration = TRUE,
-				updated_at = NOW()
-			WHERE id = $28::uuid
-			RETURNING id
-			`,
-			values,
-		);
-
-		if (result.rows.length === 0) {
-			return NextResponse.json(
-				{ ok: false, message: "Registration not found." },
-				{ status: 404 },
-			);
+		if (d.nin !== existing.nin && isBlockedNin(d.nin)) {
+			return NextResponse.json({ ok: false, errors: { nin: ["This NIN has already participated in this programme and cannot register again."] } }, { status: 409 });
 		}
+
+		const cohortEligibilityError = checkPreviousCohortEligibility(d, loadPreviousCohortEntries());
+		if (cohortEligibilityError) {
+			return NextResponse.json({ ok: false, errors: { [cohortEligibilityError.field]: [cohortEligibilityError.message] } }, { status: 409 });
+		}
+
+		const registration = await updateRegistration(id, {
+			full_name: d.fullName,
+			phone_number: d.phoneNumber,
+			email: d.email,
+			gender: d.gender,
+			age_bracket: d.ageBracket,
+			marital_status: n(d.maritalStatus),
+			state_of_origin: n(d.stateOfOrigin),
+			nin: d.nin,
+			local_government: d.localGovernment,
+			town: d.town,
+			ward: d.ward,
+			residential_address: n(d.residentialAddress),
+			polling_unit: n(d.pollingUnit),
+			selected_course: existingCourse || d.selectedCourse,
+			selected_center: existingCenter || d.selectedCenter,
+			has_disability: d.hasDisability ? "true" : "false",
+			disability_type: n(d.disabilityType),
+			bank_name: n(d.bankName),
+			account_number: n(d.accountNumber),
+			highest_qualification: n(d.highestQualification),
+			course_of_study: n(d.courseOfStudy),
+			institution: n(d.institution),
+			digital_skills: n(d.digitalSkills),
+			nok_name: n(d.nokName),
+			nok_phone: n(d.nokPhone),
+			nok_nin: n(d.nokNin),
+			nok_relationship: n(d.nokRelationship),
+			completed_registration: "true",
+		});
 
 		return NextResponse.json({
 			ok: true,
-			reference: referenceFor(result.rows[0].id),
+			message: "Registration updated successfully.",
+			editUrl: buildEditRegistrationUrl(getSiteUrl(req), id),
+			registration: mapRegistration(registration as unknown as Record<string, unknown>),
 		});
-	} catch (error: unknown) {
-		const e = error as {
-			code?: string;
-			constraint?: string;
-		};
-
-		if (e?.code === "23505") {
-			const duplicateFields: Record<
-				string,
-				{ field: string; label: string }
-			> = {
-				registrations_nin_key: { field: "nin", label: "NIN" },
-				registrations_email_key: {
-					field: "email",
-					label: "Email address",
-				},
-				registrations_phone_number_key: {
-					field: "phoneNumber",
-					label: "Phone number",
-				},
-				registrations_bank_account_key: {
-					field: "accountNumber",
-					label: "Account number for this bank",
-				},
-			};
-
-			const duplicate = e.constraint
-				? duplicateFields[e.constraint]
-				: undefined;
-
-			if (duplicate) {
-				return NextResponse.json(
-					{
-						ok: false,
-						errors: {
-							[duplicate.field]: [
-								`This ${duplicate.label} is already used by another registration.`,
-							],
-						},
-					},
-					{ status: 409 },
-				);
-			}
-
-			return NextResponse.json(
-				{
-					ok: false,
-					message: "This update conflicts with an existing record.",
-				},
-				{ status: 409 },
-			);
+	} catch (err: unknown) {
+		const e = err as { code?: string };
+		if (e?.code === "22P02") {
+			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 400 });
 		}
-
-		console.error("Registration update failed:", error);
-
-		return NextResponse.json(
-			{
-				ok: false,
-				message: "We could not save your changes. Please try again.",
-			},
-			{ status: 500 },
-		);
+		const mapped = registrationStoreErrorToResponse(err);
+		if (mapped) return NextResponse.json(mapped.body, { status: mapped.status });
+		console.error("Registration update failed:", err);
+		return NextResponse.json({ ok: false, message: "We could not update your registration. Please try again." }, { status: 500 });
 	}
 }

@@ -1,147 +1,58 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import { csvErrorResponse, csvPgErrorResponse } from "@/lib/csvApi";
+import { CsvError } from "@/lib/csv";
 import {
+	createRegistration,
+	isCsvSource,
+	listRegistrations,
 	REGISTRATION_CSV_HEADERS,
-	apiRowToDbParams,
-	dbRowToApiRow,
-	isPgUniqueViolation,
-	normalizeRegistrationRow,
-	sqlColumns,
-	sqlInsertPlaceholders,
-} from "@/lib/registrationsDb";
+	type RegistrationCsvRow,
+} from "@/lib/registrationStore";
+import { asErrorResponse, parsePagination } from "@/lib/csvApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const SEARCH_FIELDS = [
-	"full_name",
-	"email",
-	"phone_number",
-	"nin",
-	"imssbn",
-] as const;
-
-const MAX_LIMIT = 500;
-
-function parsePositiveInt(value: string | null, fallback: number) {
-	const parsed = Number.parseInt(value ?? "", 10);
-	if (!Number.isFinite(parsed) || parsed < 1) return fallback;
-	return parsed;
+function getFilters(searchParams: URLSearchParams): Record<string, string> {
+	const reserved = new Set(["limit", "offset", "sort"]);
+	const filters: Record<string, string> = {};
+	for (const [key, value] of searchParams.entries()) {
+		if (reserved.has(key)) continue;
+		if (REGISTRATION_CSV_HEADERS.includes(key as (typeof REGISTRATION_CSV_HEADERS)[number])) {
+			filters[key] = value;
+		}
+	}
+	return filters;
 }
 
 export async function GET(req: Request) {
 	try {
 		const { searchParams } = new URL(req.url);
-		const db = getDb();
-		const { rows } = await db.query(
-			`SELECT ${sqlColumns()} FROM registrations`,
-		);
-		const apiRows = rows.map((r) => dbRowToApiRow(r));
-
-		const page = parsePositiveInt(searchParams.get("page"), 1);
-		const limit = Math.min(
-			parsePositiveInt(searchParams.get("limit"), 50),
-			MAX_LIMIT,
-		);
-		const q = searchParams.get("q")?.trim().toLowerCase() ?? "";
-
-		const filters: Array<[string, string]> = [];
-		for (const header of REGISTRATION_CSV_HEADERS) {
-			const value = searchParams.get(header);
-			if (value !== null && value !== "") {
-				filters.push([header, value.toLowerCase()]);
-			}
-		}
-
-		let filtered = apiRows;
-		if (q) {
-			filtered = filtered.filter((row) =>
-				SEARCH_FIELDS.some((field) => row[field].toLowerCase().includes(q)),
-			);
-		}
-
-		if (filters.length > 0) {
-			filtered = filtered.filter((row) =>
-				filters.every(([key, value]) =>
-					(row[key as keyof typeof row] ?? "").toLowerCase() === value,
-				),
-			);
-		}
-
-		const sortParam = searchParams.get("sort") ?? "";
-		const sortKey = (REGISTRATION_CSV_HEADERS as readonly string[]).includes(
-			sortParam,
-		)
-			? (sortParam as keyof typeof filtered[number])
-			: null;
-		if (sortKey) {
-			const direction = searchParams.get("order")?.toLowerCase() === "desc" ? -1 : 1;
-			filtered = [...filtered].sort((a, b) =>
-				a[sortKey].localeCompare(b[sortKey], undefined, {
-					numeric: true,
-					sensitivity: "base",
-				}) * direction,
-			);
-		}
-
-		const total = filtered.length;
-		const pages = Math.max(1, Math.ceil(total / limit));
-		const start = (page - 1) * limit;
-		const data = filtered.slice(start, start + limit);
-
-		return NextResponse.json({
-			ok: true,
-			total,
-			page,
-			limit,
-			pages,
-			headers: [...REGISTRATION_CSV_HEADERS],
-			rows: data,
-		});
+		const { limit, offset } = parsePagination(searchParams);
+		const sort = searchParams.get("sort") || "created_at";
+		const filters = getFilters(searchParams);
+		const { total, data } = await listRegistrations({ limit, offset, sort, filters });
+		return NextResponse.json({ ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data });
 	} catch (error) {
-		return csvErrorResponse(error);
+		return asErrorResponse(error);
 	}
 }
 
 export async function POST(req: Request) {
+	let body: unknown;
 	try {
-		let body: unknown;
-		try {
-			body = await req.json();
-		} catch {
-			return NextResponse.json(
-				{ ok: false, message: "Invalid JSON body." },
-				{ status: 400 },
-			);
-		}
+		body = await req.json();
+	} catch {
+		return NextResponse.json({ ok: false, message: "Invalid JSON body." }, { status: 400 });
+	}
 
-		if (!body || typeof body !== "object" || Array.isArray(body)) {
-			return NextResponse.json(
-				{ ok: false, message: "Body must be a row object." },
-				{ status: 400 },
-			);
-		}
+	if (!body || typeof body !== "object" || Array.isArray(body)) {
+		return NextResponse.json({ ok: false, message: "Body must be a JSON object." }, { status: 400 });
+	}
 
-		const row = normalizeRegistrationRow(body as Record<string, unknown>, {
-			forCreate: true,
-		});
-		const db = getDb();
-
-		try {
-			await db.query(
-				`INSERT INTO registrations (${sqlColumns()}) VALUES (${sqlInsertPlaceholders()})`,
-				apiRowToDbParams(row),
-			);
-		} catch (error) {
-			if (isPgUniqueViolation(error)) {
-				return csvPgErrorResponse(error);
-			}
-			throw error;
-		}
-
-		return NextResponse.json({ ok: true, row }, { status: 201 });
+	try {
+		const data = await createRegistration(body as Record<string, unknown>);
+		return NextResponse.json({ ok: true, data }, { status: 201 });
 	} catch (error) {
-		return csvErrorResponse(error);
+		return asErrorResponse(error);
 	}
 }
