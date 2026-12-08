@@ -285,7 +285,8 @@ function csvMarkEmailConfirmed(id: string) {
 	return withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
 		const { rows } = await readRegistrationsCsv();
 		const index = findRegistrationIndex(rows, id);
-		if (index < 0) return { rows }; // no-op if missing
+		if (index < 0) return;
+		if (rows[index].email_confirmed === "true") return;
 		rows[index] = { ...rows[index], email_confirmed: "true" };
 		return { rows };
 	});
@@ -299,12 +300,13 @@ function csvMarkCohort5NextStepsSent(ids: string[]) {
 		const { rows } = await readRegistrationsCsv();
 		let changed = false;
 		for (let i = 0; i < rows.length; i++) {
-			if (set.has(rows[i].id)) {
+			if (set.has(rows[i].id) && !rows[i].cohort5_next_steps_email_sent_at) {
 				rows[i] = { ...rows[i], cohort5_next_steps_email_sent_at: now };
 				changed = true;
 			}
 		}
-		return changed ? { rows } : { rows };
+		if (!changed) return;
+		return { rows };
 	});
 }
 
