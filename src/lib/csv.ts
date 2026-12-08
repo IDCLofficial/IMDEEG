@@ -332,9 +332,11 @@ export async function withCsvLock<T>(
 	}
 }
 
+export type CsvMutationResult<T> = T & { rows?: CsvRow[]; headers?: string[] };
+
 export async function withCsvMutation<T>(
 	key: string,
-	fn: () => Promise<T>,
+	fn: () => Promise<CsvMutationResult<T> | void>,
 ): Promise<T> {
 	const storage = getStorage();
 	const cacheId = cacheKey(storage, key);
@@ -343,7 +345,15 @@ export async function withCsvMutation<T>(
 	return withCsvLock(key, async () => {
 		for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
 			try {
-				return await fn();
+				const result = (await fn()) as CsvMutationResult<T> | void;
+				if (result && Array.isArray(result.rows)) {
+					const headers =
+						Array.isArray(result.headers) && result.headers.length > 0
+							? result.headers
+							: (cache.get(cacheId)?.headers ?? (await readCache(key)).headers);
+					await writeCsvFile(key, headers, result.rows);
+				}
+				return result as T;
 			} catch (error) {
 				if (error instanceof CsvConflictError && attempt < maxAttempts) {
 					cache.delete(cacheId);
