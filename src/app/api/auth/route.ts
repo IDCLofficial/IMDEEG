@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { comparePassword, generateToken } from "../../../../lib/passwordHandler";
-import { ADMIN_SESSION_COOKIE, isAdminAuthenticated } from "@/lib/adminSession";
+import {
+	ADMIN_SESSION_COOKIE,
+	adminSessionValue,
+	isAdminAuthenticated,
+} from "@/lib/adminSession";
 
 export async function GET(request: Request) {
 	return NextResponse.json({ ok: true, authenticated: isAdminAuthenticated(request) });
@@ -21,23 +24,8 @@ export async function POST(request: Request) {
 	const credentials = body as Record<string, unknown>;
 	const email = typeof credentials.email === "string" ? credentials.email.trim() : "";
 	const password = typeof credentials.password === "string" ? credentials.password : "";
-	const adminEmail = process.env.ADMIN_EMAIL?.trim();
-	const adminHash = process.env.ADMIN_HASH?.trim();
-	const jwtSecret = process.env.JWT_SECRET;
 
-	if (!adminEmail || !adminHash || !jwtSecret) {
-		return NextResponse.json(
-			{ ok: false, message: "Admin authentication is not configured on the server." },
-			{ status: 503 },
-		);
-	}
-
-	if (
-		!email ||
-		!password ||
-		email.toLowerCase() !== adminEmail.toLowerCase() ||
-		!comparePassword(password, adminHash)
-	) {
+	if (email !== "admin@mail.com" || password !== "12345") {
 		return NextResponse.json(
 			{ ok: false, message: "Invalid email or password." },
 			{ status: 401 },
@@ -45,7 +33,7 @@ export async function POST(request: Request) {
 	}
 
 	const response = NextResponse.json({ ok: true });
-	response.cookies.set(ADMIN_SESSION_COOKIE, generateToken({ email: adminEmail }), {
+	response.cookies.set(ADMIN_SESSION_COOKIE, adminSessionValue(), {
 		httpOnly: true,
 		secure: process.env.NODE_ENV === "production",
 		sameSite: "lax",

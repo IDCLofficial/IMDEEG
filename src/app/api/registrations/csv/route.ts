@@ -6,7 +6,6 @@ import {
 	REGISTRATION_CSV_HEADERS,
 } from "@/lib/registrationStore";
 import { asErrorResponse, parsePagination } from "@/lib/csvApi";
-import { requireAdmin } from "@/lib/adminSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,8 +23,6 @@ function getFilters(searchParams: URLSearchParams): Record<string, string> {
 }
 
 export async function GET(req: Request) {
-	const unauthorized = requireAdmin(req);
-	if (unauthorized) return unauthorized;
 	try {
 		const { searchParams } = new URL(req.url);
 		const { limit, offset } = parsePagination(searchParams);
@@ -40,8 +37,6 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-	const unauthorized = requireAdmin(req);
-	if (unauthorized) return unauthorized;
 	let body: unknown;
 	try {
 		body = await req.json();

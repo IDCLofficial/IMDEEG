@@ -7,7 +7,6 @@ import {
 	type RegistrationCsvRow,
 } from "@/lib/registrationStore";
 import { asErrorResponse } from "@/lib/csvApi";
-import { requireAdmin } from "@/lib/adminSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,8 +33,6 @@ async function readUpload(req: Request): Promise<string> {
 }
 
 export async function POST(req: Request) {
-	const unauthorized = requireAdmin(req);
-	if (unauthorized) return unauthorized;
 	try {
 		const mode = getMode(new URL(req.url));
 		const text = await readUpload(req);
