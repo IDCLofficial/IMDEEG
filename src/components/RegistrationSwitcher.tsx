@@ -5,7 +5,7 @@ import { RegistrationForm } from "@/components/RegistrationForm";
 import { LookupForm } from "@/components/LookupForm";
 import { EditRegistration } from "@/components/EditRegistration";
 
-export function RegistrationSwitcher() {
+export function RegistrationSwitcher({ registrationOpen = true }: { registrationOpen?: boolean }) {
 	const searchParams = useSearchParams();
 	const router = useRouter();
 
@@ -24,9 +24,11 @@ export function RegistrationSwitcher() {
 		<>
 			<div className='skillup-mode-switch'>
 				{isFinding ? (
-					<button type='button' onClick={switchMode}>
-						New applicant? Register here
-					</button>
+					registrationOpen ? (
+						<button type='button' onClick={switchMode}>
+							New applicant? Register here
+						</button>
+					) : null
 				) : (
 					<button type='button' onClick={switchMode}>
 						Already registered? Find your registration
@@ -34,7 +36,16 @@ export function RegistrationSwitcher() {
 				)}
 			</div>
 
-			{isFinding ? <LookupForm /> : <RegistrationForm />}
+			{isFinding ? (
+				<LookupForm />
+			) : registrationOpen ? (
+				<RegistrationForm />
+			) : (
+				<div className='skillup-notice' role='status'>
+					<strong>Registration is currently closed.</strong>
+					<p>If you have already registered, use “Find your registration” to review your details.</p>
+				</div>
+			)}
 		</>
 	);
 }

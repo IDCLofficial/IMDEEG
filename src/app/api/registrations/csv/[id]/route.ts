@@ -6,7 +6,6 @@ import {
 	updateRegistration,
 } from "@/lib/registrationStore";
 import { asErrorResponse } from "@/lib/csvApi";
-import { requireAdmin } from "@/lib/adminSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,8 +13,6 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, context: Ctx) {
-	const unauthorized = requireAdmin(req);
-	if (unauthorized) return unauthorized;
 	try {
 		const { id } = await context.params;
 		if (!isValidRegistrationId(id)) {
@@ -30,8 +27,6 @@ export async function GET(req: Request, context: Ctx) {
 }
 
 export async function PATCH(req: Request, context: Ctx) {
-	const unauthorized = requireAdmin(req);
-	if (unauthorized) return unauthorized;
 	let body: unknown;
 	try {
 		body = await req.json();
@@ -54,8 +49,6 @@ export async function PATCH(req: Request, context: Ctx) {
 }
 
 export async function DELETE(req: Request, context: Ctx) {
-	const unauthorized = requireAdmin(req);
-	if (unauthorized) return unauthorized;
 	try {
 		const { id } = await context.params;
 		if (!isValidRegistrationId(id)) {
