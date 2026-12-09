@@ -334,13 +334,15 @@ export async function withCsvLock<T>(
 
 export type CsvMutationResult<T> = T & { rows?: CsvRow[]; headers?: string[] };
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export async function withCsvMutation<T>(
 	key: string,
 	fn: () => Promise<CsvMutationResult<T> | void>,
 ): Promise<T> {
 	const storage = getStorage();
 	const cacheId = cacheKey(storage, key);
-	const maxAttempts = 3;
+	const maxAttempts = 10;
 
 	return withCsvLock(key, async () => {
 		for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -357,6 +359,8 @@ export async function withCsvMutation<T>(
 			} catch (error) {
 				if (error instanceof CsvConflictError && attempt < maxAttempts) {
 					cache.delete(cacheId);
+					const backoffMs = Math.min(1500, 75 * attempt) + Math.floor(Math.random() * 125);
+					await sleep(backoffMs);
 					continue;
 				}
 				throw error;
