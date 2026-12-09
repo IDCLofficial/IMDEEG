@@ -1139,32 +1139,29 @@ export function RegistrationForm({
 							autoComplete='street-address'
 						/>
 					</Field>
-					{isEdit && (
-						<p className='warning' role='note'>
-							Your course and learning centre cannot be changed after registration.
-						</p>
+					{!isEdit && (
+						<>
+							<Field
+								error={errors.selectedCenter}
+								name='selectedCenter'
+								label='Preferred learning centre'
+							>
+								{select("selectedCenter", CENTRES, "Select a centre")}
+							</Field>
+							<Field
+								error={errors.selectedCourse}
+								name='selectedCourse'
+								label='Course of choice'
+								hint={`Training runs ${TIME_FRAME}`}
+							>
+								{select(
+									"selectedCourse",
+									courseOptions,
+									"Select a course",
+								)}
+							</Field>
+						</>
 					)}
-					<Field
-						error={errors.selectedCenter}
-						name='selectedCenter'
-						label='Preferred learning centre'
-						hint={isEdit ? "Cannot be changed" : undefined}
-					>
-						{select("selectedCenter", CENTRES, "Select a centre", isEdit)}
-					</Field>
-					<Field
-						error={errors.selectedCourse}
-						name='selectedCourse'
-						label='Course of choice'
-						hint={isEdit ? "Cannot be changed" : `Training runs ${TIME_FRAME}`}
-					>
-						{select(
-							"selectedCourse",
-							courseOptions,
-							"Select a course",
-							isEdit,
-						)}
-					</Field>
 				</fieldset>
 			)}
 
