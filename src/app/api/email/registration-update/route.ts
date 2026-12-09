@@ -15,7 +15,7 @@ import {
 	getBroadcastFirstAny,
 	getBroadcastRecipients,
 	getBroadcastSample,
-	markRegistrationEmailConfirmed,
+	markRegistrationEmailConfirmedMany,
 } from "@/lib/registrationStore";
 
 export const runtime = "nodejs";
@@ -440,9 +440,7 @@ async function sendChunk(
 				try {
 					// Audit trail only: this flag is not part of the audience
 					// filter, so it never removes anyone from a later run.
-					for (const sentId of successfulIds) {
-						await markRegistrationEmailConfirmed(sentId);
-					}
+					await markRegistrationEmailConfirmedMany(successfulIds);
 				} catch (error) {
 					console.error(
 						"Could not mark broadcast recipients as email_confirmed:",

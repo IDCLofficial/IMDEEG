@@ -86,6 +86,23 @@ pm2 startup
 
 ## 🔧 Configuration Files
 
+### Admin registration workspace
+
+The `/admin` workspace uses the server-side administrator credentials and a signed,
+HTTP-only session cookie. Configure these values in the server environment; do not
+hard-code a password in the application:
+
+- `ADMIN_EMAIL`: administrator login email.
+- `ADMIN_HASH`: bcrypt hash of the administrator password.
+- `JWT_SECRET`: long, private signing secret for admin sessions.
+- `REGISTRATIONS_DATA_SOURCE=csv` and `CSV_STORAGE=r2` to use the registrations CSV in R2.
+- `REGISTRATIONS_CSV_BUCKET` and `REGISTRATIONS_CSV_KEY` for the private CSV object.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` for R2 access.
+
+The CSV routes reject requests without an authenticated admin session. The admin
+workspace supports record search, create, edit, delete, CSV import, and CSV export.
+CSV import defaults to merge; replace mode overwrites the current dataset.
+
 ### PM2 Ecosystem Config (`ecosystem.config.js`)
 - **App Name**: ministry-digital-economy
 - **Port**: 3000

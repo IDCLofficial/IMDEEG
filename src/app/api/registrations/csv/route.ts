@@ -1,19 +1,18 @@
 import { NextResponse } from "next/server";
-import { CsvError } from "@/lib/csv";
 import {
 	createRegistration,
 	isCsvSource,
 	listRegistrations,
 	REGISTRATION_CSV_HEADERS,
-	type RegistrationCsvRow,
 } from "@/lib/registrationStore";
 import { asErrorResponse, parsePagination } from "@/lib/csvApi";
+import { requireAdmin } from "@/lib/adminSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function getFilters(searchParams: URLSearchParams): Record<string, string> {
-	const reserved = new Set(["limit", "offset", "sort"]);
+	const reserved = new Set(["limit", "offset", "sort", "q"]);
 	const filters: Record<string, string> = {};
 	for (const [key, value] of searchParams.entries()) {
 		if (reserved.has(key)) continue;
@@ -25,12 +24,15 @@ function getFilters(searchParams: URLSearchParams): Record<string, string> {
 }
 
 export async function GET(req: Request) {
+	const unauthorized = requireAdmin(req);
+	if (unauthorized) return unauthorized;
 	try {
 		const { searchParams } = new URL(req.url);
 		const { limit, offset } = parsePagination(searchParams);
 		const sort = searchParams.get("sort") || "created_at";
 		const filters = getFilters(searchParams);
-		const { total, data } = await listRegistrations({ limit, offset, sort, filters });
+		const search = searchParams.get("q")?.trim() || "";
+		const { total, data } = await listRegistrations({ limit, offset, sort, filters, search });
 		return NextResponse.json({ ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data });
 	} catch (error) {
 		return asErrorResponse(error);
@@ -38,6 +40,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+	const unauthorized = requireAdmin(req);
+	if (unauthorized) return unauthorized;
 	let body: unknown;
 	try {
 		body = await req.json();

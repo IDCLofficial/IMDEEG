@@ -161,9 +161,15 @@ async function csvList(opts: {
 	offset: number;
 	sort: string;
 	filters: Record<string, string>;
+	search?: string;
 }) {
 	const { rows } = await readRegistrationsCsv();
-	let filtered = rows.filter((r) => matchesFilters(r, opts.filters));
+	const search = opts.search?.trim().toLowerCase() ?? "";
+	let filtered = rows.filter((r) =>
+		matchesFilters(r, opts.filters) &&
+		(!search || [r.id, r.full_name, r.email, r.phone_number, r.nin]
+			.some((value) => value.toLowerCase().includes(search))),
+	);
 	filtered = sortRows(filtered, opts.sort);
 	const total = filtered.length;
 	const data = filtered.slice(opts.offset, opts.offset + opts.limit);
@@ -317,6 +323,7 @@ async function dbList(opts: {
 	offset: number;
 	sort: string;
 	filters: Record<string, string>;
+	search?: string;
 }) {
 	const db = getDb();
 	const desc = opts.sort.startsWith("-");
@@ -333,6 +340,12 @@ async function dbList(opts: {
 		if (key === "email") where.push(`LOWER(BTRIM(email)) = LOWER(BTRIM($${values.length}))`);
 		else if (key === "phone_number") where.push(`regexp_replace(phone_number, '[^0-9]', '', 'g') = regexp_replace($${values.length}, '[^0-9]', '', 'g')`);
 		else where.push(`"${key}"::text = $${values.length}`);
+	}
+	const search = opts.search?.trim();
+	if (search) {
+		values.push(`%${search}%`);
+		const parameter = `$${values.length}`;
+		where.push(`(id::text ILIKE ${parameter} OR full_name ILIKE ${parameter} OR email ILIKE ${parameter} OR phone_number ILIKE ${parameter} OR nin ILIKE ${parameter})`);
 	}
 	const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 	const count = await db.query(`SELECT count(*)::int AS total FROM registrations ${whereSql}`, values);
@@ -629,7 +642,7 @@ async function dbBroadcastSample(opts: { includeCompleted?: boolean; onlyUnsent?
 
 // --- Public API ---
 
-export async function listRegistrations(opts: { limit: number; offset: number; sort: string; filters: Record<string, string> }) {
+export async function listRegistrations(opts: { limit: number; offset: number; sort: string; filters: Record<string, string>; search?: string }) {
 	return isCsvSource() ? csvList(opts) : dbList(opts);
 }
 export async function getRegistrationById(id: string) {
@@ -650,8 +663,35 @@ export async function lookupRegistration(email?: string | null, phone?: string |
 export async function importRegistrations(rows: RegistrationCsvRow[], mode: "replace" | "merge") {
 	return isCsvSource() ? csvImportRows(rows, mode) : dbImportRows(rows, mode);
 }
+async function csvMarkEmailConfirmedMany(ids: string[]) {
+	if (ids.length === 0) return;
+	const set = new Set(ids);
+	return withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
+		const { rows } = await readRegistrationsCsv();
+		let changed = false;
+		for (let i = 0; i < rows.length; i++) {
+			if (set.has(rows[i].id) && rows[i].email_confirmed !== "true") {
+				rows[i] = { ...rows[i], email_confirmed: "true" };
+				changed = true;
+			}
+		}
+		if (!changed) return;
+		return { rows };
+	});
+}
+
+async function dbMarkEmailConfirmedMany(ids: string[]) {
+	if (ids.length === 0) return;
+	const db = getDb();
+	await db.query(`UPDATE registrations SET email_confirmed = TRUE, updated_at = NOW() WHERE id = ANY($1::uuid[])`, [ids]);
+}
+
 export async function markRegistrationEmailConfirmed(id: string) {
 	return isCsvSource() ? csvMarkEmailConfirmed(id) : dbMarkEmailConfirmed(id);
+}
+
+export async function markRegistrationEmailConfirmedMany(ids: string[]) {
+	return isCsvSource() ? csvMarkEmailConfirmedMany(ids) : dbMarkEmailConfirmedMany(ids);
 }
 export async function markCohort5NextStepsSent(ids: string[]) {
 	return isCsvSource() ? csvMarkCohort5NextStepsSent(ids) : dbMarkCohort5NextStepsSent(ids);
