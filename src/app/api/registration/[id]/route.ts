@@ -30,6 +30,13 @@ type RouteContext = {
 	params: Promise<{ id: string }>;
 };
 
+function toYesNo(value: unknown): string {
+	const v = String(value ?? "").trim().toLowerCase();
+	if (["true", "1", "yes"].includes(v)) return "Yes";
+	if (["false", "0", "no"].includes(v)) return "No";
+	return "";
+}
+
 function mapRegistration(row: Record<string, unknown>) {
 	return {
 		id: row.id,
@@ -49,7 +56,7 @@ function mapRegistration(row: Record<string, unknown>) {
 		selectedCourse: row.selected_course,
 		selectedCenter: row.selected_center,
 		timeFrame: row.time_frame,
-		hasDisability: String(row.has_disability) === "true",
+		hasDisability: toYesNo(row.has_disability),
 		disabilityType: row.disability_type,
 		bankName: row.bank_name,
 		accountNumber: row.account_number,
@@ -161,7 +168,7 @@ export async function PATCH(req: Request, context: RouteContext) {
 			polling_unit: n(d.pollingUnit),
 			selected_course: existingCourse || d.selectedCourse,
 			selected_center: existingCenter || d.selectedCenter,
-			has_disability: d.hasDisability ? "true" : "false",
+			has_disability: d.hasDisability,
 			disability_type: n(d.disabilityType),
 			bank_name: n(d.bankName),
 			account_number: n(d.accountNumber),

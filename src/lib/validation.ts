@@ -6,6 +6,7 @@ import {
 	DISABILITY_COURSES,
 	DISABILITY_OPTIONS,
 	GENDERS,
+	LEGACY_COURSES,
 } from "./constants";
 
 const NG_PHONE = /^(?:\+234|234|0)[789][01]\d{8}$/;
@@ -61,7 +62,9 @@ const optionalNin = z
 	.optional();
 
 const getAllowedCourses = (hasDisability?: string) =>
-	hasDisability === "Yes" ? DISABILITY_COURSES : ALL_COURSES;
+	hasDisability === "Yes"
+		? [...DISABILITY_COURSES, ...LEGACY_COURSES]
+		: [...ALL_COURSES, ...LEGACY_COURSES];
 
 export const registrationSchema = z
 	.object({
