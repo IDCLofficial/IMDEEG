@@ -14,7 +14,7 @@ if (!url) {
 
 const client = new Client({
 	connectionString: url,
-	ssl: { rejectUnauthorized: false },
+	ssl: false,
 });
 
 try {
