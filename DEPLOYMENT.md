@@ -86,22 +86,27 @@ pm2 startup
 
 ## 🔧 Configuration Files
 
-### Admin registration workspace
+### Registration storage
 
-The `/admin` workspace uses the server-side administrator credentials and a signed,
-HTTP-only session cookie. Configure these values in the server environment; do not
-hard-code a password in the application:
+Set `DATABASE_URL` as a server-only environment variable for the PostgreSQL
+connection. Do not use a `NEXT_PUBLIC_*` variable for database credentials.
+`REGISTRATIONS_DATA_SOURCE=db` selects PostgreSQL; `REGISTRATIONS_DATA_SOURCE=csv`
+selects CSV storage. CSV files can still be imported/exported when PostgreSQL is
+the selected source.
 
-- `ADMIN_EMAIL`: administrator login email.
-- `ADMIN_HASH`: bcrypt hash of the administrator password.
-- `JWT_SECRET`: long, private signing secret for admin sessions.
-- `REGISTRATIONS_DATA_SOURCE=csv` and `CSV_STORAGE=r2` to use the registrations CSV in R2.
-- `REGISTRATIONS_CSV_BUCKET` and `REGISTRATIONS_CSV_KEY` for the private CSV object.
-- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` for R2 access.
+To migrate registrations from CSV to PostgreSQL:
 
-The CSV routes reject requests without an authenticated admin session. The admin
-workspace supports record search, create, edit, delete, CSV import, and CSV export.
-CSV import defaults to merge; replace mode overwrites the current dataset.
+1. Export and retain a backup of the current CSV data.
+2. Set `DATABASE_URL` and run `npm run db:migrate` to create/update the schema.
+3. Set `REGISTRATIONS_DATA_SOURCE=db` and restart the app.
+4. Sign in to `/admin` and import the saved CSV. Use merge for an empty database or
+   an intentional ID-based merge; replace only when overwriting all database
+   registrations is intended.
+5. Verify record counts and registration flows before retiring the R2 CSV backup.
+
+The database schema has required fields and unique constraints, so validate the CSV
+for missing required values and duplicate NINs, email addresses, phone numbers, and
+bank/account pairs before importing.
 
 ### PM2 Ecosystem Config (`ecosystem.config.js`)
 - **App Name**: ministry-digital-economy

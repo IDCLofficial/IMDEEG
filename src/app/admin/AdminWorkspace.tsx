@@ -10,7 +10,9 @@ type ApiResult = {
 	data?: Registration[];
 	total?: number;
 	source?: string;
+	courses?: CourseCount[];
 };
+type CourseCount = { course: string; count: number };
 
 const PAGE_SIZE = 50;
 
@@ -105,6 +107,8 @@ export default function AdminWorkspace() {
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [records, setRecords] = useState<Registration[]>([]);
+	const [courseCounts, setCourseCounts] = useState<CourseCount[]>([]);
+	const [activeCourse, setActiveCourse] = useState("");
 	const [total, setTotal] = useState(0);
 	const [source, setSource] = useState("");
 	const [offset, setOffset] = useState(0);
@@ -121,7 +125,7 @@ export default function AdminWorkspace() {
 	const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
 	const [importing, setImporting] = useState(false);
 
-	const loadRecords = useCallback(async (nextOffset: number, query: string) => {
+	const loadRecords = useCallback(async (nextOffset: number, query: string, course = "") => {
 		setLoading(true);
 		setError("");
 		try {
@@ -131,6 +135,8 @@ export default function AdminWorkspace() {
 				sort: "-created_at",
 			});
 			if (query) params.set("q", query);
+			if (course === "Course not selected") params.set("course_missing", "1");
+			else if (course) params.set("selected_course", course);
 			const result = await readJson(
 				await fetch(`/api/registrations/csv?${params.toString()}`, {
 					cache: "no-store",
@@ -144,6 +150,18 @@ export default function AdminWorkspace() {
 			setError(err instanceof Error ? err.message : "Unable to load registrations.");
 		} finally {
 			setLoading(false);
+		}
+	}, []);
+
+	const loadCourseCounts = useCallback(async () => {
+		try {
+			const result = await readJson(
+				await fetch("/api/registrations/csv/courses", { cache: "no-store" }),
+			);
+			setCourseCounts(result.courses ?? []);
+			setSource(result.source ?? "");
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Unable to load course totals.");
 		}
 	}, []);
 
@@ -166,8 +184,11 @@ export default function AdminWorkspace() {
 	}, []);
 
 	useEffect(() => {
-		if (authenticated) void loadRecords(0, "");
-	}, [authenticated, loadRecords]);
+		if (authenticated) {
+			void loadRecords(0, "");
+			void loadCourseCounts();
+		}
+	}, [authenticated, loadCourseCounts, loadRecords]);
 
 	const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -201,7 +222,21 @@ export default function AdminWorkspace() {
 		event.preventDefault();
 		const query = searchInput.trim();
 		setSearchTerm(query);
-		void loadRecords(0, query);
+		void loadRecords(0, query, activeCourse);
+	};
+
+	const viewCourse = (course: string) => {
+		setActiveCourse(course);
+		setSearchInput("");
+		setSearchTerm("");
+		void loadRecords(0, "", course);
+	};
+
+	const viewAllCourses = () => {
+		setActiveCourse("");
+		setSearchInput("");
+		setSearchTerm("");
+		void loadRecords(0, "");
 	};
 
 	const openCreateForm = () => {
@@ -248,7 +283,10 @@ export default function AdminWorkspace() {
 			await readJson(response);
 			setFormOpen(false);
 			setNotice(isEditing ? "Registration updated." : "Registration created.");
-			await loadRecords(offset, searchTerm);
+			await Promise.all([
+				loadRecords(offset, searchTerm, activeCourse),
+				loadCourseCounts(),
+			]);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Unable to save registration.");
 		} finally {
@@ -269,7 +307,10 @@ export default function AdminWorkspace() {
 				}),
 			);
 			setNotice("Registration deleted.");
-			await loadRecords(offset, searchTerm);
+			await Promise.all([
+				loadRecords(offset, searchTerm, activeCourse),
+				loadCourseCounts(),
+			]);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Unable to delete registration.");
 		}
@@ -321,7 +362,10 @@ export default function AdminWorkspace() {
 			);
 			setCsvFile(null);
 			setNotice(`CSV ${importMode} completed. ${result.total ?? 0} rows processed.`);
-			await loadRecords(0, searchTerm);
+			await Promise.all([
+				loadRecords(0, searchTerm, activeCourse),
+				loadCourseCounts(),
+			]);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Unable to import CSV.");
 		} finally {
@@ -373,27 +417,15 @@ export default function AdminWorkspace() {
 		);
 	}
 
-	if (source && source !== "csv") {
-		return (
-			<main className="mx-auto max-w-4xl space-y-4 p-8">
-				<h1 className="text-2xl font-bold text-slate-900">Registration admin</h1>
-				<p className="rounded-md border border-amber-300 bg-amber-50 p-4 text-amber-950">
-					This server is configured to use the database, not the CSV source. Set
-					{" "}
-					<code>REGISTRATIONS_DATA_SOURCE=csv</code> to use this workspace with CSV storage.
-				</p>
-				<button onClick={handleLogout} className="rounded-md border px-4 py-2">Sign out</button>
-			</main>
-		);
-	}
-
 	return (
 		<main className="mx-auto max-w-7xl space-y-6 p-4 text-slate-900 sm:p-8">
 			<header className="flex flex-wrap items-center justify-between gap-4">
 				<div>
 					<p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">IMDEEG Admin</p>
 					<h1 className="mt-1 text-2xl font-bold">Registration records</h1>
-					<p className="mt-1 text-sm text-slate-600">CSV source · {total.toLocaleString()} matching records</p>
+					<p className="mt-1 text-sm text-slate-600">
+						{source === "csv" ? "CSV source" : "PostgreSQL source"} · {total.toLocaleString()} matching records
+					</p>
 				</div>
 				<button onClick={handleLogout} className="rounded-md border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50">
 					Sign out
@@ -402,6 +434,49 @@ export default function AdminWorkspace() {
 
 			{error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 			{notice && <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+
+			<section className="overflow-hidden rounded-xl border bg-white">
+				<div className="border-b px-4 py-3">
+					<h2 className="font-semibold">Registrations by course</h2>
+					<p className="mt-1 text-sm text-slate-600">Select a course to see its registrants in the table below.</p>
+				</div>
+				<div className="overflow-x-auto">
+					<table className="w-full text-left text-sm">
+						<thead className="bg-slate-50 text-xs uppercase text-slate-600">
+							<tr>
+								<th className="px-4 py-3">Course</th>
+								<th className="px-4 py-3">Registrations</th>
+								<th className="px-4 py-3">Action</th>
+							</tr>
+						</thead>
+						<tbody className="divide-y divide-slate-100">
+							{courseCounts.map(({ course, count }) => (
+								<tr key={course} className={activeCourse === course ? "bg-emerald-50" : ""}>
+									<td className="px-4 py-3 font-medium">{course}</td>
+									<td className="px-4 py-3">{count.toLocaleString()}</td>
+									<td className="px-4 py-3">
+										<button
+											type="button"
+											onClick={() => viewCourse(course)}
+											aria-pressed={activeCourse === course}
+											className="rounded border border-emerald-700 px-3 py-1 text-emerald-800 hover:bg-emerald-50"
+										>
+											{activeCourse === course ? "Showing users" : "View users"}
+										</button>
+									</td>
+								</tr>
+							))}
+							{courseCounts.length === 0 && (
+								<tr>
+									<td colSpan={3} className="px-4 py-6 text-center text-slate-500">
+										No course registrations found.
+									</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+			</section>
 
 			<section className="grid gap-4 rounded-xl border bg-white p-4 md:grid-cols-[1fr_auto]">
 				<form onSubmit={handleSearch} className="flex flex-wrap gap-2">
@@ -418,7 +493,7 @@ export default function AdminWorkspace() {
 						onClick={() => {
 							setSearchInput("");
 							setSearchTerm("");
-							void loadRecords(0, "");
+							viewAllCourses();
 						}}
 						className="rounded-md border border-slate-300 px-4 py-2"
 					>
@@ -521,6 +596,14 @@ export default function AdminWorkspace() {
 			)}
 
 			<section className="overflow-hidden rounded-xl border bg-white">
+				{activeCourse && (
+					<div className="flex flex-wrap items-center justify-between gap-2 border-b bg-emerald-50 px-4 py-3 text-sm">
+						<p>Showing registrations for <strong>{activeCourse}</strong></p>
+						<button type="button" onClick={viewAllCourses} className="rounded border border-emerald-700 px-3 py-1 text-emerald-800">
+							Show all courses
+						</button>
+					</div>
+				)}
 				<div className="overflow-x-auto">
 					<table className="w-full min-w-[850px] text-left text-sm">
 						<thead className="bg-slate-50 text-xs uppercase text-slate-600">
@@ -560,14 +643,14 @@ export default function AdminWorkspace() {
 					<div className="flex gap-2">
 						<button
 							disabled={loading || offset === 0}
-							onClick={() => void loadRecords(Math.max(0, offset - PAGE_SIZE), searchTerm)}
+							onClick={() => void loadRecords(Math.max(0, offset - PAGE_SIZE), searchTerm, activeCourse)}
 							className="rounded border px-3 py-1.5 disabled:opacity-50"
 						>
 							Previous
 						</button>
 						<button
 							disabled={loading || offset + PAGE_SIZE >= total}
-							onClick={() => void loadRecords(offset + PAGE_SIZE, searchTerm)}
+							onClick={() => void loadRecords(offset + PAGE_SIZE, searchTerm, activeCourse)}
 							className="rounded border px-3 py-1.5 disabled:opacity-50"
 						>
 							Next

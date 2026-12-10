@@ -30,6 +30,8 @@ export function isCsvSource() {
 	return getRegistrationDataSource() === "csv";
 }
 
+export const UNASSIGNED_COURSE_FILTER = "__ADMIN_UNASSIGNED_COURSE__";
+
 const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -88,6 +90,10 @@ function matchesFilters(row: RegistrationCsvRow, filters: Record<string, string>
 		if (!value) continue;
 		if (!REGISTRATION_CSV_HEADERS.includes(key as (typeof REGISTRATION_CSV_HEADERS)[number])) continue;
 		const rv = String(row[key as keyof RegistrationCsvRow] ?? "");
+		if (key === "selected_course" && value === UNASSIGNED_COURSE_FILTER) {
+			if (rv.trim()) return false;
+			continue;
+		}
 		if (key === "email") {
 			if (normalizeEmail(rv) !== normalizeEmail(value)) return false;
 		} else if (key === "phone_number") {
@@ -179,6 +185,19 @@ async function csvList(opts: {
 async function csvGetById(id: string) {
 	const { rows } = await readRegistrationsCsv();
 	return rows.find((r) => r.id === id) ?? null;
+}
+
+async function csvCourseCounts() {
+	const { rows } = await readRegistrationsCsv();
+	const counts = new Map<string, { course: string; count: number }>();
+	for (const row of rows) {
+		const course = row.selected_course.trim() || "Course not selected";
+		const key = course.toLowerCase();
+		const existing = counts.get(key);
+		counts.set(key, { course: existing?.course ?? course, count: (existing?.count ?? 0) + 1 });
+	}
+	return [...counts.values()]
+		.sort((a, b) => b.count - a.count || a.course.localeCompare(b.course));
 }
 
 async function csvCreate(input: RegistrationCreateInput) {
@@ -336,9 +355,14 @@ async function dbList(opts: {
 	for (const [key, value] of Object.entries(opts.filters)) {
 		if (!value) continue;
 		if (!REGISTRATION_CSV_HEADERS.includes(key as (typeof REGISTRATION_CSV_HEADERS)[number])) continue;
+		if (key === "selected_course" && value === UNASSIGNED_COURSE_FILTER) {
+			where.push(`NULLIF(BTRIM(selected_course), '') IS NULL`);
+			continue;
+		}
 		values.push(value);
 		if (key === "email") where.push(`LOWER(BTRIM(email)) = LOWER(BTRIM($${values.length}))`);
 		else if (key === "phone_number") where.push(`regexp_replace(phone_number, '[^0-9]', '', 'g') = regexp_replace($${values.length}, '[^0-9]', '', 'g')`);
+		else if (key === "selected_course") where.push(`LOWER(BTRIM(selected_course)) = LOWER(BTRIM($${values.length}))`);
 		else where.push(`"${key}"::text = $${values.length}`);
 	}
 	const search = opts.search?.trim();
@@ -361,6 +385,24 @@ async function dbGetById(id: string) {
 	const db = getDb();
 	const result = await db.query(`SELECT ${sqlColumns()} FROM registrations WHERE id = $1::uuid LIMIT 1`, [id]);
 	return result.rows[0] ? dbRowToApiRow(result.rows[0] as Record<string, unknown>) : null;
+}
+
+async function dbCourseCounts() {
+	const db = getDb();
+	const result = await db.query(
+		`WITH normalized_courses AS (
+			SELECT COALESCE(NULLIF(BTRIM(selected_course), ''), 'Course not selected') AS course
+			FROM registrations
+		)
+		SELECT MIN(course) AS course, COUNT(*)::int AS count
+		FROM normalized_courses
+		GROUP BY LOWER(course)
+		ORDER BY count DESC, MIN(course) ASC`,
+	);
+	return result.rows.map((row) => ({
+		course: String(row.course),
+		count: Number(row.count),
+	}));
 }
 
 async function dbCreate(input: RegistrationCreateInput) {
@@ -647,6 +689,9 @@ export async function listRegistrations(opts: { limit: number; offset: number; s
 }
 export async function getRegistrationById(id: string) {
 	return isCsvSource() ? csvGetById(id) : dbGetById(id);
+}
+export async function getRegistrationCourseCounts() {
+	return isCsvSource() ? csvCourseCounts() : dbCourseCounts();
 }
 export async function createRegistration(input: RegistrationCreateInput) {
 	return isCsvSource() ? csvCreate(input) : dbCreate(input);

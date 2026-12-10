@@ -4,6 +4,7 @@ import {
 	isCsvSource,
 	listRegistrations,
 	REGISTRATION_CSV_HEADERS,
+	UNASSIGNED_COURSE_FILTER,
 } from "@/lib/registrationStore";
 import { asErrorResponse, parsePagination } from "@/lib/csvApi";
 
@@ -11,13 +12,16 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function getFilters(searchParams: URLSearchParams): Record<string, string> {
-	const reserved = new Set(["limit", "offset", "sort", "q"]);
+	const reserved = new Set(["limit", "offset", "sort", "q", "course_missing"]);
 	const filters: Record<string, string> = {};
 	for (const [key, value] of searchParams.entries()) {
 		if (reserved.has(key)) continue;
 		if (REGISTRATION_CSV_HEADERS.includes(key as (typeof REGISTRATION_CSV_HEADERS)[number])) {
 			filters[key] = value;
 		}
+	}
+	if (searchParams.get("course_missing") === "1") {
+		filters.selected_course = UNASSIGNED_COURSE_FILTER;
 	}
 	return filters;
 }
