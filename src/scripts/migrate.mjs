@@ -1,4 +1,4 @@
-// Usage: npm run db:migrate (reads NEXT_PUBLIC_DATABASE_URL from .env.local)
+// Usage: npm run db:migrate (reads DATABASE_URL from .env.local)
 
 import { readFile } from "node:fs/promises";
 import pg from "pg";

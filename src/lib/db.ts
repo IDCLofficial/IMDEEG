@@ -10,12 +10,12 @@ const globalForDb = globalThis as typeof globalThis & {
 function createPool() {
 	const connectionString = process.env.NEXT_PUBLIC_SUPABASE_URL;
 	if (!connectionString) {
-		throw new Error("NEXT_PUBLIC_SUPABASE_URL is not set");
+		throw new Error("DATABASE_URL is not set");
 	}
 
 	return new Pool({
 		connectionString,
-		ssl: { rejectUnauthorized: false },
+		ssl: false,
 		max: 10,
 		idleTimeoutMillis: 30000,
 		connectionTimeoutMillis: 10000,
