@@ -10,6 +10,7 @@ import {
 type RegistrationRecord = RegistrationFormValues & {
 	id: string;
 	reference?: string;
+	status?: string;
 };
 
 export function EditRegistration({
@@ -78,6 +79,24 @@ export function EditRegistration({
 				<Link className='btn btn-primary' href='/skill-up'>
 					Go to the registration page
 				</Link>
+			</div>
+		);
+	}
+
+	if (String(record.status ?? "").toLowerCase() === "verified") {
+		return (
+			<div className='card' role='status'>
+				<h2>Registration (NIN verified)</h2>
+				<p>This registration is NIN verified and can no longer be edited.</p>
+				<div className='lookup-result-details'>
+					<div className='lookup-detail'><span>Full name</span><strong>{record.fullName}</strong></div>
+					<div className='lookup-detail'><span>Email address</span><strong>{record.email}</strong></div>
+					<div className='lookup-detail'><span>Phone number</span><strong>{record.phoneNumber}</strong></div>
+					<div className='lookup-detail'><span>Selected course</span><strong>{record.selectedCourse}</strong></div>
+					<div className='lookup-detail'><span>Training centre</span><strong>{record.selectedCenter}</strong></div>
+					<div className='lookup-detail'><span>Verification</span><strong>NIN verified</strong></div>
+				</div>
+				<Link className='btn btn-primary' href='/skill-up?find'>Back to search</Link>
 			</div>
 		);
 	}
