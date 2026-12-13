@@ -125,6 +125,13 @@ export async function PATCH(req: Request, context: RouteContext) {
 			return NextResponse.json({ ok: false, message: "Registration not found." }, { status: 404 });
 		}
 
+		if (String(existing.status ?? "").trim().toLowerCase() === "verified") {
+			return NextResponse.json(
+				{ ok: false, message: "This registration is NIN verified and can no longer be edited." },
+				{ status: 403 },
+			);
+		}
+
 		const existingCourse = String(existing.selected_course ?? "");
 		const existingCenter = String(existing.selected_center ?? "");
 		const requestedCourse = d.selectedCourse;

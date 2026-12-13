@@ -88,25 +88,42 @@ pm2 startup
 
 ### Registration storage
 
-Set `DATABASE_URL` as a server-only environment variable for the PostgreSQL
-connection. Do not use a `NEXT_PUBLIC_*` variable for database credentials.
 `REGISTRATIONS_DATA_SOURCE=db` selects PostgreSQL; `REGISTRATIONS_DATA_SOURCE=csv`
-selects CSV storage. CSV files can still be imported/exported when PostgreSQL is
-the selected source.
+selects CSV storage. The current runtime and migration script read the PostgreSQL
+connection string from `NEXT_PUBLIC_SUPABASE_URL`; despite the variable name, keep
+it server-side and never expose its value to browser code.
 
-To migrate registrations from CSV to PostgreSQL:
+To seed registrations directly from the configured private R2 CSV object:
 
-1. Export and retain a backup of the current CSV data.
-2. Set `DATABASE_URL` and run `npm run db:migrate` to create/update the schema.
-3. Set `REGISTRATIONS_DATA_SOURCE=db` and restart the app.
-4. Sign in to `/admin` and import the saved CSV. Use merge for an empty database or
-   an intentional ID-based merge; replace only when overwriting all database
-   registrations is intended.
-5. Verify record counts and registration flows before retiring the R2 CSV backup.
+1. Configure the database and R2 environment variables, including
+   `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `REGISTRATIONS_CSV_BUCKET`, and `REGISTRATIONS_CSV_KEY`.
+2. Ensure PostgreSQL TLS is enabled before running `npm run db:migrate`. The
+   migration script requires an SSL connection.
+3. Run `npm run db:seed-r2 -- --dry-run` to validate and test the upsert in a
+   rolled-back transaction. Dry-run is the default.
+4. Run `npm run db:seed-r2 -- --apply` to commit. Existing rows with matching IDs
+   are updated; rows with new IDs are inserted. Other database rows are not deleted.
+5. Verify record counts, then set `REGISTRATIONS_DATA_SOURCE=db` and restart the app.
+   Keep the R2 object as a backup until the new source is confirmed.
 
-The database schema has required fields and unique constraints, so validate the CSV
-for missing required values and duplicate NINs, email addresses, phone numbers, and
-bank/account pairs before importing.
+To seed from a CSV downloaded to the repository's `data` directory, use
+`--file` instead. This does not require the R2 environment variables:
+
+```bash
+npm run db:seed-r2 -- --file data/registrations_seed.csv
+npm run db:seed-r2 -- --file data/registrations_seed.csv --apply
+```
+
+The first command validates and runs a rolled-back dry run; use `--apply` only
+after reviewing the result. The path is relative to the repository root.
+
+The seed command reads the connection string from `NEXT_PUBLIC_SUPABASE_URL`.
+`DATABASE_SSL=false` disables TLS for the seed command; use that only over a
+trusted private network, never over a public connection. The database schema has
+required fields and unique constraints, so missing required values or duplicate
+NINs, email addresses, phone numbers, or bank/account pairs cause the transaction
+to fail without partial writes.
 
 ### PM2 Ecosystem Config (`ecosystem.config.js`)
 - **App Name**: ministry-digital-economy

@@ -11,6 +11,7 @@ interface Registration {
 	selectedCourse: string;
 	selectedCenter: string;
 	timeFrame: string;
+	status: string;
 }
 
 const initialRegistration: Registration = {
@@ -21,6 +22,7 @@ const initialRegistration: Registration = {
 	selectedCourse: "",
 	selectedCenter: "",
 	timeFrame: "Intermediate: 4-12 weeks",
+	status: "pending",
 };
 
 export function LookupForm() {
@@ -70,6 +72,7 @@ export function LookupForm() {
 					selectedCourse: data.registration.selectedCourse,
 					selectedCenter: data.registration.selectedCenter,
 					timeFrame: data.registration.timeFrame ?? "Intermediate: 4-12 weeks",
+					status: data.registration.status ?? "pending",
 				});
 
 				setShowCard(true);
@@ -239,16 +242,25 @@ export function LookupForm() {
 								<span>Training duration</span>
 								<strong>{foundRegistration.timeFrame}</strong>
 							</div>
+
+							<div className='lookup-detail'>
+								<span>Verification</span>
+								<strong>{String(foundRegistration.status).toLowerCase() === "verified" ? "NIN verified" : "Pending verification"}</strong>
+							</div>
 						</div>
 
-						{foundRegistration.id && (
-							<Link
-								className='lookup-submit'
-								href={`/skill-up?id=${encodeURIComponent(foundRegistration.id)}`}
-								style={{ display: "inline-block", textAlign: "center", textDecoration: "none" }}
-							>
-								Edit this registration
-							</Link>
+						{String(foundRegistration.status).toLowerCase() === "verified" ? (
+							<p className='lookup-note'>This registration is NIN verified and can no longer be edited.</p>
+						) : (
+							foundRegistration.id && (
+								<Link
+									className='lookup-submit'
+									href={`/skill-up?id=${encodeURIComponent(foundRegistration.id)}`}
+									style={{ display: "inline-block", textAlign: "center", textDecoration: "none" }}
+								>
+									Edit this registration
+								</Link>
+							)
 						)}
 
 						<button type='button' className='lookup-submit' onClick={closeCard}>
