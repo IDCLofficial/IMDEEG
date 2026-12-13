@@ -14,6 +14,7 @@ import { NewsPost } from "../../../lib/types";
 import { LatestNews } from "./news/[slug]/LatestNews";
 import Chatbot from "../components/Chatbot";
 import SkillUpAd from "@/components/SkillUpAd";
+import AnnouncementBanner from "../components/AnnouncementBanner";
 
 export const metadata = {
 	alternates: { canonical: "/" },
@@ -24,6 +25,7 @@ export default async function Home() {
   return (
     <div className="h-screen w-full">
       <Chatbot />
+      <AnnouncementBanner />
       <Hero
         title="Imo State Ministry of Digital Economy and eGovernment" 
         caption="Driving Digital Transformation" 
