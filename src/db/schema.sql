@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS registrations (
 
   -- programme choice
   selected_course       TEXT NOT NULL,
+  course_stream         TEXT,
+  class_group           TEXT,
   selected_center       TEXT NOT NULL,
   time_frame            TEXT NOT NULL DEFAULT 'Intermediate: 4-12 weeks',
 
@@ -65,7 +67,20 @@ ADD COLUMN IF NOT EXISTS account_number TEXT,
 ADD COLUMN IF NOT EXISTS polling_unit TEXT,
 ADD COLUMN IF NOT EXISTS email_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
 ADD COLUMN IF NOT EXISTS completed_registration BOOLEAN NOT NULL DEFAULT FALSE,
-ADD COLUMN IF NOT EXISTS cohort5_next_steps_email_sent_at TIMESTAMPTZ;
+ADD COLUMN IF NOT EXISTS cohort5_next_steps_email_sent_at TIMESTAMPTZ,
+ADD COLUMN IF NOT EXISTS course_stream TEXT,
+ADD COLUMN IF NOT EXISTS class_group TEXT;
+
+ALTER TABLE registrations DROP CONSTRAINT IF EXISTS registrations_course_stream_check;
+ALTER TABLE registrations ADD CONSTRAINT registrations_course_stream_check
+CHECK (course_stream IS NULL OR course_stream IN ('1', '2'));
+
+ALTER TABLE registrations DROP CONSTRAINT IF EXISTS registrations_class_group_check;
+ALTER TABLE registrations ADD CONSTRAINT registrations_class_group_check
+CHECK (class_group IS NULL OR class_group IN ('A', 'B', 'C'));
+
+CREATE INDEX IF NOT EXISTS registrations_course_stream_idx
+ON registrations (selected_course, course_stream, class_group);
 
 CREATE UNIQUE INDEX IF NOT EXISTS registrations_email_key
 ON registrations (lower(btrim(email)));

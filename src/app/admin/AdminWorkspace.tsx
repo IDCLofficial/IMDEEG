@@ -12,7 +12,12 @@ type ApiResult = {
 	source?: string;
 	courses?: CourseCount[];
 };
-type CourseCount = { course: string; count: number };
+type CourseCount = {
+	course: string;
+	count: number;
+	selected_course?: string;
+	course_stream?: string;
+};
 
 const PAGE_SIZE = 50;
 
@@ -45,6 +50,8 @@ const fieldGroups = [
 		title: "Programme",
 		fields: [
 			"selected_course",
+			"course_stream",
+			"class_group",
 			"selected_center",
 			"time_frame",
 			"has_disability",
@@ -85,6 +92,20 @@ const booleanFields = new Set([
 	"completed_registration",
 ]);
 
+const selectFields: Record<string, { value: string; label: string }[]> = {
+	course_stream: [
+		{ value: "", label: "Not set" },
+		{ value: "1", label: "Stream 1" },
+		{ value: "2", label: "Stream 2" },
+	],
+	class_group: [
+		{ value: "", label: "Not set" },
+		{ value: "A", label: "Group A" },
+		{ value: "B", label: "Group B" },
+		{ value: "C", label: "Group C" },
+	],
+};
+
 function labelFor(field: string) {
 	return field.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
@@ -109,6 +130,7 @@ export default function AdminWorkspace() {
 	const [records, setRecords] = useState<Registration[]>([]);
 	const [courseCounts, setCourseCounts] = useState<CourseCount[]>([]);
 	const [activeCourse, setActiveCourse] = useState("");
+	const [activeCourseFilter, setActiveCourseFilter] = useState({ course: "", stream: "" });
 	const [total, setTotal] = useState(0);
 	const [source, setSource] = useState("");
 	const [offset, setOffset] = useState(0);
@@ -125,7 +147,7 @@ export default function AdminWorkspace() {
 	const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
 	const [importing, setImporting] = useState(false);
 
-	const loadRecords = useCallback(async (nextOffset: number, query: string, course = "") => {
+	const loadRecords = useCallback(async (nextOffset: number, query: string, course = "", stream = "") => {
 		setLoading(true);
 		setError("");
 		try {
@@ -136,7 +158,10 @@ export default function AdminWorkspace() {
 			});
 			if (query) params.set("q", query);
 			if (course === "Course not selected") params.set("course_missing", "1");
-			else if (course) params.set("selected_course", course);
+			else if (course) {
+				params.set("selected_course", course);
+				if (stream) params.set("course_stream", stream);
+			}
 			const result = await readJson(
 				await fetch(`/api/registrations/csv?${params.toString()}`, {
 					cache: "no-store",
@@ -185,7 +210,7 @@ export default function AdminWorkspace() {
 
 	useEffect(() => {
 		if (authenticated) {
-			void loadRecords(0, "");
+			void loadRecords(0, "", "", "");
 			void loadCourseCounts();
 		}
 	}, [authenticated, loadCourseCounts, loadRecords]);
@@ -222,21 +247,25 @@ export default function AdminWorkspace() {
 		event.preventDefault();
 		const query = searchInput.trim();
 		setSearchTerm(query);
-		void loadRecords(0, query, activeCourse);
+		void loadRecords(0, query, activeCourseFilter.course, activeCourseFilter.stream);
 	};
 
-	const viewCourse = (course: string) => {
-		setActiveCourse(course);
+	const viewCourse = (item: CourseCount) => {
+		const course = item.selected_course ?? item.course;
+		const stream = item.course_stream ?? "";
+		setActiveCourse(item.course);
+		setActiveCourseFilter({ course, stream });
 		setSearchInput("");
 		setSearchTerm("");
-		void loadRecords(0, "", course);
+		void loadRecords(0, "", course, stream);
 	};
 
 	const viewAllCourses = () => {
 		setActiveCourse("");
+		setActiveCourseFilter({ course: "", stream: "" });
 		setSearchInput("");
 		setSearchTerm("");
-		void loadRecords(0, "");
+		void loadRecords(0, "", "", "");
 	};
 
 	const openCreateForm = () => {
@@ -284,7 +313,7 @@ export default function AdminWorkspace() {
 			setFormOpen(false);
 			setNotice(isEditing ? "Registration updated." : "Registration created.");
 			await Promise.all([
-				loadRecords(offset, searchTerm, activeCourse),
+				loadRecords(offset, searchTerm, activeCourseFilter.course, activeCourseFilter.stream),
 				loadCourseCounts(),
 			]);
 		} catch (err) {
@@ -308,7 +337,7 @@ export default function AdminWorkspace() {
 			);
 			setNotice("Registration deleted.");
 			await Promise.all([
-				loadRecords(offset, searchTerm, activeCourse),
+				loadRecords(offset, searchTerm, activeCourseFilter.course, activeCourseFilter.stream),
 				loadCourseCounts(),
 			]);
 		} catch (err) {
@@ -363,7 +392,7 @@ export default function AdminWorkspace() {
 			setCsvFile(null);
 			setNotice(`CSV ${importMode} completed. ${result.total ?? 0} rows processed.`);
 			await Promise.all([
-				loadRecords(0, searchTerm, activeCourse),
+				loadRecords(0, searchTerm, activeCourseFilter.course, activeCourseFilter.stream),
 				loadCourseCounts(),
 			]);
 		} catch (err) {
@@ -438,7 +467,9 @@ export default function AdminWorkspace() {
 			<section className="overflow-hidden rounded-xl border bg-white">
 				<div className="border-b px-4 py-3">
 					<h2 className="font-semibold">Registrations by course</h2>
-					<p className="mt-1 text-sm text-slate-600">Select a course to see its registrants in the table below.</p>
+					<p className="mt-1 text-sm text-slate-600">
+						Graphic Design and Video & Photo Editing are split by stream. Select a course to see its registrants in the table below.
+					</p>
 				</div>
 				<div className="overflow-x-auto">
 					<table className="w-full text-left text-sm">
@@ -450,18 +481,21 @@ export default function AdminWorkspace() {
 							</tr>
 						</thead>
 						<tbody className="divide-y divide-slate-100">
-							{courseCounts.map(({ course, count }) => (
-								<tr key={course} className={activeCourse === course ? "bg-emerald-50" : ""}>
-									<td className="px-4 py-3 font-medium">{course}</td>
-									<td className="px-4 py-3">{count.toLocaleString()}</td>
+							{courseCounts.map((item) => (
+								<tr
+									key={`${item.course}-${item.course_stream ?? ""}`}
+									className={activeCourse === item.course ? "bg-emerald-50" : ""}
+								>
+									<td className="px-4 py-3 font-medium">{item.course}</td>
+									<td className="px-4 py-3">{item.count.toLocaleString()}</td>
 									<td className="px-4 py-3">
 										<button
 											type="button"
-											onClick={() => viewCourse(course)}
-											aria-pressed={activeCourse === course}
+											onClick={() => viewCourse(item)}
+											aria-pressed={activeCourse === item.course}
 											className="rounded border border-emerald-700 px-3 py-1 text-emerald-800 hover:bg-emerald-50"
 										>
-											{activeCourse === course ? "Showing users" : "View users"}
+											{activeCourse === item.course ? "Showing users" : "View users"}
 										</button>
 									</td>
 								</tr>
@@ -570,6 +604,18 @@ export default function AdminWorkspace() {
 													<option value="true">Yes</option>
 													<option value="false">No</option>
 												</select>
+											) : selectFields[field] ? (
+												<select
+													value={formValues[field] ?? ""}
+													onChange={(event) => setFormValues({ ...formValues, [field]: event.target.value })}
+													className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"
+												>
+													{selectFields[field].map((option) => (
+														<option key={option.value || "none"} value={option.value}>
+															{option.label}
+														</option>
+													))}
+												</select>
 											) : (
 												<input
 													type="text"
@@ -622,7 +668,12 @@ export default function AdminWorkspace() {
 									<td className="px-4 py-3 font-medium">{record.full_name}</td>
 									<td className="px-4 py-3">{record.email}<br />{record.phone_number}</td>
 									<td className="px-4 py-3">{record.nin}</td>
-									<td className="px-4 py-3">{record.selected_course}<br />{record.selected_center}</td>
+									<td className="px-4 py-3">
+										{record.selected_course}
+										{record.course_stream ? ` · Stream ${record.course_stream}` : ""}
+										{record.class_group ? ` · Group ${record.class_group}` : ""}
+										<br />{record.selected_center}
+									</td>
 									<td className="px-4 py-3">{record.status}</td>
 									<td className="px-4 py-3">
 										<div className="flex gap-2">
@@ -643,14 +694,14 @@ export default function AdminWorkspace() {
 					<div className="flex gap-2">
 						<button
 							disabled={loading || offset === 0}
-							onClick={() => void loadRecords(Math.max(0, offset - PAGE_SIZE), searchTerm, activeCourse)}
+							onClick={() => void loadRecords(Math.max(0, offset - PAGE_SIZE), searchTerm, activeCourseFilter.course, activeCourseFilter.stream)}
 							className="rounded border px-3 py-1.5 disabled:opacity-50"
 						>
 							Previous
 						</button>
 						<button
 							disabled={loading || offset + PAGE_SIZE >= total}
-							onClick={() => void loadRecords(offset + PAGE_SIZE, searchTerm, activeCourse)}
+							onClick={() => void loadRecords(offset + PAGE_SIZE, searchTerm, activeCourseFilter.course, activeCourseFilter.stream)}
 							className="rounded border px-3 py-1.5 disabled:opacity-50"
 						>
 							Next

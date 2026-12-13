@@ -23,6 +23,8 @@ try {
 	const files = [
 		new URL("../db/schema.sql", import.meta.url),
 		new URL("../db/migrations/drop-imssbn-constraint.sql", import.meta.url),
+		new URL("../db/migrations/add-graphic-design-streams.sql", import.meta.url),
+		new URL("../db/migrations/add-video-photo-editing-streams.sql", import.meta.url),
 	];
 
 	let total = 0;
