@@ -11,9 +11,12 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 
 	const editId = searchParams.get("id");
 	const isFinding = searchParams.has("find");
+	const allowRegistration = searchParams.has("allow");
+	const canRegister = registrationOpen || allowRegistration;
 
 	const switchMode = () => {
-		router.push(isFinding ? "/skill-up" : "/skill-up?find");
+		const suffix = allowRegistration ? (isFinding ? "?allow" : "?find&allow") : isFinding ? "" : "?find";
+		router.push(`/skill-up${suffix}`);
 	};
 
 	if (editId) {
@@ -24,7 +27,7 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 		<>
 			<div className='skillup-mode-switch'>
 				{isFinding ? (
-					registrationOpen ? (
+					canRegister ? (
 						<button type='button' onClick={switchMode}>
 							New applicant? Register here
 						</button>
@@ -38,7 +41,7 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 
 			{isFinding ? (
 				<LookupForm />
-			) : registrationOpen ? (
+			) : canRegister ? (
 				<RegistrationForm />
 			) : (
 				<div className='skillup-notice' role='status'>

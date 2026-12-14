@@ -13,6 +13,7 @@
 		"check:cohort5-duplicates": "node scripts/check-cohort5-duplicates.mjs",
 		"email:registration-update": "node --env-file=.env.local scripts/send-registration-update-all.mjs",
 		"email:skillup-cohort5-next-steps": "node --env-file=.env.local scripts/send-skillup-cohort5-next-steps.mjs",
+		"email:skillup-cohort5-whatsapp-notice": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/send-skillup-cohort5-whatsapp-notice.ts",
 		"db:migrate": "node --env-file-if-exists=.env.local src/scripts/migrate.mjs",
 		"db:seed-r2": "node --env-file-if-exists=.env --import tsx src/scripts/seed-r2-to-db.ts",
 		"db:seed-r2-2": "node --env-file-if-exists=.env --import tsx src/scripts/seed-r2-to-db2.ts",
