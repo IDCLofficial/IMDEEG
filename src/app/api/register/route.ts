@@ -29,8 +29,6 @@ function buildEditRegistrationUrl(siteUrl: string, registrationId: string) {
 }
 
 function isRegistrationOpen(req?: Request) {
-	const envOpen = process.env.REGISTRATION_OPEN?.trim().toLowerCase() !== "false";
-	if (envOpen) return true;
 	if (!req) return false;
 	return new URL(req.url).searchParams.has("allow");
 }

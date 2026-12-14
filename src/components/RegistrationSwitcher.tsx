@@ -12,7 +12,7 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 	const editId = searchParams.get("id");
 	const isFinding = searchParams.has("find");
 	const allowRegistration = searchParams.has("allow");
-	const canRegister = registrationOpen || allowRegistration;
+	const canRegister = allowRegistration;
 
 	const switchMode = () => {
 		const suffix = allowRegistration ? (isFinding ? "?allow" : "?find&allow") : isFinding ? "" : "?find";
