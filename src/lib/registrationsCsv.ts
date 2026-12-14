@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+	isSplitCourse,
+	randomClassGroup,
+	randomCourseStream,
+} from "./courseStreams";
 import { CsvError, readCsvFile, type CsvRow, writeCsvFile } from "./csv";
 
 // Storage key: local file path in "file" mode, R2 object key in "r2" mode.
@@ -24,6 +29,8 @@ export const REGISTRATION_CSV_HEADERS = [
 	"polling_unit",
 	"residential_address",
 	"selected_course",
+	"course_stream",
+	"class_group",
 	"selected_center",
 	"time_frame",
 	"has_disability",
@@ -80,6 +87,14 @@ export function normalizeRegistrationRow(
 		if (!base.is_active.trim()) base.is_active = "true";
 		if (!base.email_confirmed.trim()) base.email_confirmed = "false";
 		if (!base.completed_registration.trim()) base.completed_registration = "false";
+		if (isSplitCourse(base.selected_course)) {
+			if (!base.course_stream.trim()) {
+				base.course_stream = randomCourseStream();
+			}
+			if (!base.class_group.trim()) {
+				base.class_group = randomClassGroup();
+			}
+		}
 	} else {
 		base.updated_at = now;
 	}

@@ -1,3 +1,4 @@
+import { splitCourseCountLabel } from "./courseStreams";
 import { CsvError, withCsvMutation } from "./csv";
 import { getDb } from "./db";
 import {
@@ -48,6 +49,10 @@ function normalizePhone(value: unknown) {
 	if (digits.startsWith("234") && digits.length >= 13) digits = digits.slice(3);
 	if (digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);
 	return digits;
+}
+
+function normalizeNin(value: unknown) {
+	return String(value ?? "").replace(/\D/g, "");
 }
 
 function cleanText(value: unknown) {
@@ -189,12 +194,22 @@ async function csvGetById(id: string) {
 
 async function csvCourseCounts() {
 	const { rows } = await readRegistrationsCsv();
-	const counts = new Map<string, { course: string; count: number }>();
+	const counts = new Map<
+		string,
+		{ course: string; count: number; selected_course: string; course_stream: string }
+	>();
 	for (const row of rows) {
-		const course = row.selected_course.trim() || "Course not selected";
-		const key = course.toLowerCase();
+		const selectedCourse = row.selected_course.trim();
+		const stream = row.course_stream.trim();
+		const course = splitCourseCountLabel(selectedCourse, stream);
+		const key = `${selectedCourse.toLowerCase()}::${stream}`;
 		const existing = counts.get(key);
-		counts.set(key, { course: existing?.course ?? course, count: (existing?.count ?? 0) + 1 });
+		counts.set(key, {
+			course: existing?.course ?? course,
+			count: (existing?.count ?? 0) + 1,
+			selected_course: selectedCourse,
+			course_stream: stream,
+		});
 	}
 	return [...counts.values()]
 		.sort((a, b) => b.count - a.count || a.course.localeCompare(b.course));
@@ -259,6 +274,12 @@ async function csvLookup(email?: string | null, phone?: string | null) {
 		return false;
 	});
 	return found ?? null;
+}
+
+async function csvLookupByNin(nin: string) {
+	const { rows } = await readRegistrationsCsv();
+	const target = normalizeNin(nin);
+	return rows.find((r) => normalizeNin(r.nin) === target) ?? null;
 }
 
 async function csvImportRows(incoming: RegistrationCsvRow[], mode: "replace" | "merge") {
@@ -391,18 +412,25 @@ async function dbCourseCounts() {
 	const db = getDb();
 	const result = await db.query(
 		`WITH normalized_courses AS (
-			SELECT COALESCE(NULLIF(BTRIM(selected_course), ''), 'Course not selected') AS course
+			SELECT COALESCE(NULLIF(BTRIM(selected_course), ''), 'Course not selected') AS selected_course,
+				NULLIF(BTRIM(course_stream), '') AS course_stream
 			FROM registrations
 		)
-		SELECT MIN(course) AS course, COUNT(*)::int AS count
+		SELECT
+			selected_course,
+			COALESCE(course_stream, '') AS course_stream,
+			COUNT(*)::int AS count
 		FROM normalized_courses
-		GROUP BY LOWER(course)
-		ORDER BY count DESC, MIN(course) ASC`,
+		GROUP BY 1, 2`,
 	);
-	return result.rows.map((row) => ({
-		course: String(row.course),
-		count: Number(row.count),
-	}));
+	return result.rows
+		.map((row) => ({
+			course: splitCourseCountLabel(row.selected_course, row.course_stream),
+			count: Number(row.count),
+			selected_course: String(row.selected_course),
+			course_stream: String(row.course_stream ?? ""),
+		}))
+		.sort((a, b) => b.count - a.count || a.course.localeCompare(b.course));
 }
 
 async function dbCreate(input: RegistrationCreateInput) {
@@ -479,6 +507,18 @@ async function dbLookup(email?: string | null, phone?: string | null) {
 			[phone],
 		);
 	}
+	if (result.rows.length === 0) return null;
+	return dbRowToApiRow(result.rows[0] as Record<string, unknown>);
+}
+
+async function dbLookupByNin(nin: string) {
+	const db = getDb();
+	const result = await db.query(
+		`SELECT * FROM registrations
+		 WHERE regexp_replace(nin, '[^0-9]', '', 'g') = $1
+		 LIMIT 1`,
+		[normalizeNin(nin)],
+	);
 	if (result.rows.length === 0) return null;
 	return dbRowToApiRow(result.rows[0] as Record<string, unknown>);
 }
@@ -704,6 +744,9 @@ export async function deleteRegistration(id: string) {
 }
 export async function lookupRegistration(email?: string | null, phone?: string | null) {
 	return isCsvSource() ? csvLookup(email, phone) : dbLookup(email, phone);
+}
+export async function lookupRegistrationByNin(nin: string) {
+	return isCsvSource() ? csvLookupByNin(nin) : dbLookupByNin(nin);
 }
 export async function importRegistrations(rows: RegistrationCsvRow[], mode: "replace" | "merge") {
 	return isCsvSource() ? csvImportRows(rows, mode) : dbImportRows(rows, mode);

@@ -717,10 +717,13 @@ export function RegistrationForm({
 				}
 			}
 
+			const allowParam =
+				typeof window !== "undefined" &&
+				new URLSearchParams(window.location.search).has("allow");
 			const endpoint =
 				isEdit && registrationId
 					? `/api/registration/${encodeURIComponent(registrationId)}`
-					: "/api/register";
+					: `/api/register${allowParam ? "?allow" : ""}`;
 
 			const res = await fetch(endpoint, {
 				method: isEdit ? "PATCH" : "POST",
