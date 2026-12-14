@@ -11,12 +11,16 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 
 	const editId = searchParams.get("id");
 	const isFinding = searchParams.has("find");
-	const allowRegistration = searchParams.has("allow");
+	const allowRegistration = searchParams.get("allow") === "true";
 	const canRegister = registrationOpen || allowRegistration;
 
 	const switchMode = () => {
-		const suffix = allowRegistration ? (isFinding ? "?allow" : "?find&allow") : isFinding ? "" : "?find";
-		router.push(`/skill-up${suffix}`);
+		const params = new URLSearchParams();
+		if (!isFinding) params.set("find", "");
+		if (canRegister) params.set("allow", "true");
+
+		const query = params.toString();
+		router.push(query ? `/skill-up?${query}` : "/skill-up");
 	};
 
 	if (editId) {
