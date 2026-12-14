@@ -11,8 +11,9 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 
 	const editId = searchParams.get("id");
 	const isFinding = searchParams.has("find");
-	const allowRegistration = searchParams.get("allow") === "true";
-	const canRegister = registrationOpen || allowRegistration;
+  
+	const allowRegistration = searchParams.has("allow");
+	const canRegister = allowRegistration;
 
 	const switchMode = () => {
 		const params = new URLSearchParams();
