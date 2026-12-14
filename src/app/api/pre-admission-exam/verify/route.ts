@@ -6,11 +6,8 @@ import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } fro
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The registration field that marks a NIN as verified (the My Imo app step).
-// Change this one constant if the verification flag lives elsewhere.
-const VERIFIED_FIELD = "completed_registration";
-
-const isTrue = (value: unknown) => String(value ?? "").trim().toLowerCase() === "true";
+// A NIN is verified when the registration's `status` is "verified" ("pending" otherwise).
+const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
 
 // Simple per-IP throttle so the endpoint can't be used to probe the NIN list.
 const WINDOW_MS = 10 * 60 * 1000;
@@ -108,6 +105,10 @@ export async function POST(req: Request) {
 		if (data.length === 0) {
 			return NextResponse.json({ ok: false, code: "not_registered" });
 		}
+		// Step 1 gate: the NIN must be on the list AND verified to go any further.
+		if (!data.some((r: Record<string, unknown>) => isVerified(r))) {
+			return NextResponse.json({ ok: false, code: "not_verified" });
+		}
 		if (stepOne) {
 			return NextResponse.json({ ok: true, code: "nin_found" });
 		}
@@ -120,7 +121,7 @@ export async function POST(req: Request) {
 		}
 		ninFails.delete(nin);
 
-		const candidate = matches.find((r: Record<string, unknown>) => isTrue(r[VERIFIED_FIELD])) as
+		const candidate = matches.find((r: Record<string, unknown>) => isVerified(r)) as
 			| Record<string, unknown>
 			| undefined;
 		if (!candidate) {
