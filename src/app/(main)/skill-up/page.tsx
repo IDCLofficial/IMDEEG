@@ -1,5 +1,4 @@
 import Image from "next/image";
-import { RegistrationForm } from "@/components/RegistrationForm";
 import {
 	COURSES,
 	DISABILITY_COURSES,
@@ -7,12 +6,9 @@ import {
 	PROGRAMME_ORG,
 	TIME_FRAME,
 } from "@/lib/constants";
-import { LookupForm } from "@/components/LookupForm";
 import { RegistrationSwitcher } from "@/components/RegistrationSwitcher";
 
 export default function Home() {
-	const registrationOpen = process.env.REGISTRATION_OPEN?.trim().toLowerCase() !== "false";
-
 	return (
 		<main className='skillup-page'>
 			<div className='skillup-container'>
@@ -74,7 +70,7 @@ export default function Home() {
 					</aside>
 
 					<section className='skillup-form' aria-label='Registration form'>
-						<RegistrationSwitcher registrationOpen={registrationOpen} />
+						<RegistrationSwitcher />
 					</section>
 				</div>
 			</div>
