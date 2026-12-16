@@ -12,8 +12,8 @@ export type Slot = "morning" | "noon";
 const UTC_OFFSET = "+01:00";
 
 export const SLOTS: Record<Slot, { label: string; start: string; end: string }> = {
-	morning: { label: "Morning", start: "09:00", end: "12:00" },
-	noon: { label: "Noon", start: "13:00", end: "16:00" },
+	morning: { label: "Morning", start: "10:00", end: "12:00" },
+	noon: { label: "Noon", start: "13:00", end: "15:00" },
 };
 
 export type TimetableEntry = {

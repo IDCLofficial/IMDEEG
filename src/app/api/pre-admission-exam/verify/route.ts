@@ -48,10 +48,10 @@ const to12h = (hhmm: string) => {
 const dayLabel = (iso: string) =>
 	new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
-// Optional batch assignment on the registration ("A", "B" or "Group B").
+// Split courses: course_stream 1 = Group A (morning), 2 = Group B (noon).
 const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined => {
-	const g = String(r.exam_batch ?? "").trim().toUpperCase().replace(/^GROUP\s*/, "");
-	return g === "A" || g === "B" ? g : undefined;
+	const stream = String(r.course_stream ?? "").trim();
+	return stream === "1" ? "A" : stream === "2" ? "B" : undefined;
 };
 
 const last4 = (value: unknown) => String(value ?? "").replace(/\D/g, "").slice(-4);
@@ -137,7 +137,9 @@ export async function POST(req: Request) {
 			});
 		}
 
-		const group = groupOf(candidate);
+		// Groups only apply to courses the timetable splits (Graphic Design, Video & Photo Editing).
+		const isSplitCourse = entriesForCourse(course).some((e) => e.group);
+		const group = isSplitCourse ? groupOf(candidate) : undefined;
 		const now = new Date();
 		const access = getExamAccess(course, { group, now });
 
