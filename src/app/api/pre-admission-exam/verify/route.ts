@@ -9,12 +9,21 @@ export const dynamic = "force-dynamic";
 // A NIN is verified when the registration's `status` is "verified" ("pending" otherwise).
 const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
 
-// Simple per-IP throttle so the endpoint can't be used to probe the NIN list.
+// Per-IP throttle. Generous, because cyber cafes and campuses put many candidates behind one IP.
+// Guessing is limited per NIN (below), which is the stricter control.
 const WINDOW_MS = 10 * 60 * 1000;
-const MAX_ATTEMPTS = 40;
+const MAX_ATTEMPTS = 300;
 const attempts = new Map<string, { count: number; resetAt: number }>();
 
+// Drop expired entries so these in-memory maps cannot grow without bound.
+function prune(map: Map<string, { count: number; resetAt: number }>) {
+	if (map.size < 5000) return;
+	const now = Date.now();
+	for (const [k, v] of map) if (v.resetAt < now) map.delete(k);
+}
+
 function tooMany(ip: string) {
+	prune(attempts);
 	const now = Date.now();
 	const entry = attempts.get(ip);
 	if (!entry || entry.resetAt < now) {
@@ -35,6 +44,7 @@ const isLocked = (nin: string) => {
 	return !!e && e.resetAt > Date.now() && e.count >= NIN_MAX_FAILS;
 };
 const recordFail = (nin: string) => {
+	prune(ninFails);
 	const now = Date.now();
 	const e = ninFails.get(nin);
 	if (!e || e.resetAt < now) ninFails.set(nin, { count: 1, resetAt: now + NIN_LOCK_MS });
