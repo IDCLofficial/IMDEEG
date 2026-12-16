@@ -1,23 +1,15 @@
 "use client";
 
 import { useSearchParams, useRouter } from "next/navigation";
-import { RegistrationForm } from "@/components/RegistrationForm";
 import { LookupForm } from "@/components/LookupForm";
 import { EditRegistration } from "@/components/EditRegistration";
 
-export function RegistrationSwitcher({ registrationOpen = true }: { registrationOpen?: boolean }) {
+export function RegistrationSwitcher() {
 	const searchParams = useSearchParams();
 	const router = useRouter();
 
 	const editId = searchParams.get("id");
 	const isFinding = searchParams.has("find");
-	const allowRegistration = searchParams.has("allow");
-	const canRegister = allowRegistration;
-
-	const switchMode = () => {
-		const suffix = allowRegistration ? (isFinding ? "?allow" : "?find&allow") : isFinding ? "" : "?find";
-		router.push(`/skill-up${suffix}`);
-	};
 
 	if (editId) {
 		return <EditRegistration registrationId={editId} />;
@@ -27,13 +19,11 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 		<>
 			<div className='skillup-mode-switch'>
 				{isFinding ? (
-					canRegister ? (
-						<button type='button' onClick={switchMode}>
-							New applicant? Register here
-						</button>
-					) : null
+					<button type='button' onClick={() => router.push("/skill-up")}>
+						Back
+					</button>
 				) : (
-					<button type='button' onClick={switchMode}>
+					<button type='button' onClick={() => router.push("/skill-up?find")}>
 						Already registered? Find your registration
 					</button>
 				)}
@@ -41,8 +31,6 @@ export function RegistrationSwitcher({ registrationOpen = true }: { registration
 
 			{isFinding ? (
 				<LookupForm />
-			) : canRegister ? (
-				<RegistrationForm />
 			) : (
 				<div className='skillup-notice' role='status'>
 					<strong>Registration is currently closed.</strong>

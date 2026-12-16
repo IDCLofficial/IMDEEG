@@ -28,13 +28,12 @@ function buildEditRegistrationUrl(siteUrl: string, registrationId: string) {
 	return `${siteUrl.replace(/\/+$/, "")}/skill-up?id=${encodeURIComponent(registrationId)}`;
 }
 
-function isRegistrationOpen(req?: Request) {
-	if (!req) return false;
-	return new URL(req.url).searchParams.has("allow");
+function isRegistrationOpen() {
+	return false;
 }
 
 export async function POST(req: Request) {
-	if (!isRegistrationOpen(req)) {
+	if (!isRegistrationOpen()) {
 		return NextResponse.json(
 			{ ok: false, message: "Registration is currently closed." },
 			{ status: 403 },
