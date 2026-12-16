@@ -1,5 +1,6 @@
 'use client';
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import NavLinks from "./NavLinks";
 import { FiMenu } from "react-icons/fi";
 import Image from "next/image";
@@ -8,6 +9,8 @@ import { useState, useEffect } from "react";
 import Sidebar from "./Sidebar";
 
 export const Navbar = () => {
+    const pathname = usePathname();
+    const hideOfficeHours = pathname.startsWith("/pre-admission-exam");
     const [sidebarOpen, setSidebarOpen] = useState(false);
     
     const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
@@ -48,7 +51,7 @@ export const Navbar = () => {
                     <FiMenu />
                 </button>
             </nav>
-            <OfficeHours />
+            {!hideOfficeHours && <OfficeHours />}
             <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         </header>
     )
