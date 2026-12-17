@@ -124,16 +124,7 @@ export async function readRegistrationsCsv(): Promise<{
 	const effectiveHeaders =
 		headers.length === 0 ? [...REGISTRATION_CSV_HEADERS] : headers;
 	assertCanonicalHeaders(effectiveHeaders);
-
-	const typedRows = rows.map((row) => {
-		const normalized = emptyRegistrationRow();
-		for (const key of REGISTRATION_CSV_HEADERS) {
-			normalized[key] = row[key] ?? "";
-		}
-		return normalized;
-	});
-
-	return { headers: [...REGISTRATION_CSV_HEADERS], rows: typedRows };
+	return { headers: [...REGISTRATION_CSV_HEADERS], rows: rows as unknown as RegistrationCsvRow[] };
 }
 
 export async function writeRegistrationsCsv(rows: CsvRow[]): Promise<void> {
