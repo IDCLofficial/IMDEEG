@@ -11,7 +11,6 @@ import { isCsvSource, listRegistrations } from "@/lib/registrationStore";
 export type ExamCandidateRow = {
 	id: string;
 	full_name: string;
-	phone_number: string;
 	status: string;
 	selected_course: string;
 	course_stream: string;
@@ -43,21 +42,19 @@ async function query(nin: string): Promise<ExamCandidateRow[]> {
 		return data.map((r: Record<string, unknown>) => ({
 			id: String(r.id ?? ""),
 			full_name: String(r.full_name ?? ""),
-			phone_number: String(r.phone_number ?? ""),
 			status: String(r.status ?? ""),
 			selected_course: String(r.selected_course ?? ""),
 			course_stream: String(r.course_stream ?? ""),
 		}));
 	}
 	const result = await getDb().query(
-		`SELECT id::text AS id, full_name, phone_number, status, selected_course, course_stream::text AS course_stream
+		`SELECT id::text AS id, full_name, status, selected_course, course_stream::text AS course_stream
 		   FROM registrations WHERE nin = $1::char(11) LIMIT 10`,
 		[nin],
 	);
 	return result.rows.map((r) => ({
 		id: String(r.id ?? ""),
 		full_name: String(r.full_name ?? ""),
-		phone_number: String(r.phone_number ?? ""),
 		status: String(r.status ?? ""),
 		selected_course: String(r.selected_course ?? ""),
 		course_stream: String(r.course_stream ?? ""),
