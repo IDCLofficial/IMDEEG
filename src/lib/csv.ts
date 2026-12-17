@@ -262,11 +262,12 @@ async function readCache(key: string): Promise<CsvCache> {
 
 export async function readCsvFile(
 	key: string,
+	options: { mutable?: boolean } = {},
 ): Promise<{ headers: string[]; rows: CsvRow[] }> {
 	const cached = await readCache(key);
 	return {
 		headers: cached.headers.slice(),
-		rows: cached.rows.slice(),
+		rows: options.mutable ? cached.rows.map((r) => ({ ...r })) : cached.rows,
 	};
 }
 

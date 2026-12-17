@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
+import { clearRegistrationListCache } from "@/lib/csvApi";
 import { registrationSchema } from "@/lib/validation";
 import { isBlockedNin } from "@/lib/blockedNins";
 import {
@@ -193,6 +194,7 @@ export async function PATCH(req: Request, context: RouteContext) {
 			nok_relationship: n(d.nokRelationship),
 			completed_registration: "true",
 		});
+		clearRegistrationListCache();
 
 		return NextResponse.json({
 			ok: true,
