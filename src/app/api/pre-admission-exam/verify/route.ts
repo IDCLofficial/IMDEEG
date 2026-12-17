@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
-import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
+import { EXAM_PASS_COOKIE, createExamPass, verifyExamPass } from "@/lib/examPass";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 
@@ -69,7 +69,43 @@ export async function POST(req: Request) {
 	} catch {
 		return NextResponse.json({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
 	}
-	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
+	const input = (body ?? {}) as { nin?: unknown; action?: unknown; ticket?: unknown };
+
+	// Action "enter": no database. The signed ticket from the details response proves who the
+	// candidate is; the server re-checks the clock and only then releases the exam link.
+	if (input.action === "enter") {
+		const ticket = verifyExamPass(String(input.ticket ?? ""));
+		if (!ticket || ticket.kind !== "ticket") {
+			return NextResponse.json(
+				{ ok: false, code: "expired", message: "Your session has expired. Please enter your NIN again." },
+				{ status: 401 },
+			);
+		}
+		const now = new Date();
+		const access = getExamAccess(ticket.course, { group: ticket.group, now });
+		if (access.state !== "open") {
+			return NextResponse.json(
+				{ ok: false, code: "not_open", message: "Your exam is not open right now." },
+				{ status: 409 },
+			);
+		}
+		const course = resolveCourse(ticket.course);
+		if (!course) {
+			return NextResponse.json({ ok: false, code: "unknown_course" }, { status: 409 });
+		}
+		const exp = Math.floor(slotWindow(access.entry).closesAt.getTime() / 1000);
+		// The open session says which group is writing now (Group A morning, Group B noon).
+		const url = examLinkFor(course, access.entry.group);
+		const response = NextResponse.json({ ok: true, code: "entered", url });
+		response.cookies.set(EXAM_PASS_COOKIE, createExamPass({ kind: "pass", rid: ticket.rid, course, group: ticket.group, exp }), {
+			httpOnly: true,
+			secure: process.env.NODE_ENV === "production",
+			sameSite: "strict",
+			path: "/",
+			maxAge: exp - Math.floor(now.getTime() / 1000),
+		});
+		return response;
+	}
 
 	const nin = String(input.nin ?? "").trim();
 	if (!/^\d{11}$/.test(nin)) {
@@ -107,32 +143,6 @@ export async function POST(req: Request) {
 		const now = new Date();
 		const access = getExamAccess(course, { group, now });
 
-		// Action "enter": issue the exam pass, only if the exam is open right now.
-		if (input.action === "enter") {
-			if (access.state !== "open") {
-				return NextResponse.json(
-					{ ok: false, code: "not_open", message: "Your exam is not open right now." },
-					{ status: 409 },
-				);
-			}
-			const exp = Math.floor(slotWindow(access.entry).closesAt.getTime() / 1000);
-			// The open session says which group is writing now (Group A morning, Group B noon).
-			const url = examLinkFor(course, access.entry.group);
-			const response = NextResponse.json({ ok: true, code: "entered", url });
-			response.cookies.set(
-				EXAM_PASS_COOKIE,
-				createExamPass({ rid: String(candidate.id ?? ""), course, exp }),
-				{
-					httpOnly: true,
-					secure: process.env.NODE_ENV === "production",
-					sameSite: "strict",
-					path: "/",
-					maxAge: exp - Math.floor(now.getTime() / 1000),
-				},
-			);
-			return response;
-		}
-
 		// Action "check": show the candidate their course, group and exam time.
 		const sessions = entriesForCourse(course)
 			.filter((e) => !group || !e.group || e.group === group)
@@ -153,6 +163,15 @@ export async function POST(req: Request) {
 			code: "details",
 			serverNow: now.toISOString(),
 			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
+			ticket: createExamPass({
+				kind: "ticket",
+				rid: String(candidate.id ?? ""),
+				course,
+				group,
+				exp: Math.floor(
+					Math.max(...entriesForCourse(course).filter((e) => !group || !e.group || e.group === group).map((e) => slotWindow(e).closesAt.getTime())) / 1000,
+				),
+			}),
 		});
 	} catch (error) {
 		if (error instanceof ExamLookupBusyError) {

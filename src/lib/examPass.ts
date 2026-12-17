@@ -8,9 +8,13 @@ import crypto from "node:crypto";
 export const EXAM_PASS_COOKIE = "exam_pass";
 
 export type ExamPassPayload = {
+	/** "ticket": issued with the exam details, exchanged for a pass (and the link) at the slot.
+	 *  "pass": issued when the candidate enters; what the exam room verifies. */
+	kind: "ticket" | "pass";
 	/** registration id */
 	rid: string;
 	course: string;
+	group?: "A" | "B";
 	/** expiry, epoch seconds: the end of the candidate's slot */
 	exp: number;
 };
