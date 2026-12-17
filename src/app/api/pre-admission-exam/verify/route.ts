@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
-import { examNinKey } from "@/lib/redisRegistrationSync";
+import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
 import { listRegistrations } from "@/lib/registrationStore";
-import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache } from "@/lib/sharedRedis";
+import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,10 +58,15 @@ export async function POST(req: Request) {
 
 		// Bulk mirror, refreshed by the cron sync job: covers the "everyone checks for the
 		// first time at once" rush. A miss here just means "ask the database", never "not
-		// registered" — the mirror only ever short-circuits on a hit.
+		// registered". An unverified mirror entry is never trusted either — it only reflects
+		// the last sync, so it can lag behind a verification that just happened; only a
+		// *verified* mirror hit short-circuits the database.
 		try {
 			const mirrored = await getSharedRedisValue(examNinKey(nin));
-			if (typeof mirrored === "string") candidate = JSON.parse(mirrored) as Record<string, unknown>;
+			if (typeof mirrored === "string") {
+				const parsed = JSON.parse(mirrored) as Record<string, unknown>;
+				if (isVerified(parsed)) candidate = parsed;
+			}
 		} catch (error) {
 			console.error("Exam-NIN bulk mirror lookup failed; falling back to the database:", error);
 		}
@@ -78,19 +83,31 @@ export async function POST(req: Request) {
 				if (data.length === 0) {
 					return NextResponse.json({ ok: false, code: "not_registered" });
 				}
-				// The NIN must be on the list AND verified to go any further.
+				// The NIN must be on the list AND verified to go any further. This is always a
+				// fresh database read, so it reflects a verification that just happened even if
+				// the bulk mirror hasn't been resynced yet.
 				if (!isVerified(data[0])) {
 					return NextResponse.json({ ok: false, code: "not_verified" });
 				}
 				candidate = data[0];
 				await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, candidate, VERIFIED_CACHE_TTL_MS);
+				// The database just confirmed "verified" — refresh the bulk mirror too, so the
+				// next person with this NIN gets the fast path instead of hitting a stale miss.
+				try {
+					await setSharedRedisValue(
+						examNinKey(nin),
+						JSON.stringify({
+							full_name: String(candidate.full_name ?? ""),
+							status: String(candidate.status ?? ""),
+							selected_course: String(candidate.selected_course ?? ""),
+							course_stream: String(candidate.course_stream ?? ""),
+						}),
+						EXAM_NIN_TTL_MS,
+					);
+				} catch (error) {
+					console.error("Could not refresh exam-NIN bulk mirror entry:", error);
+				}
 			}
-		}
-
-		// The bulk mirror holds every candidate regardless of status, so this is re-checked
-		// here even though the per-request cache and the database path already guarantee it.
-		if (!isVerified(candidate)) {
-			return NextResponse.json({ ok: false, code: "not_verified" });
 		}
 
 		const course = resolveCourse(String(candidate.selected_course ?? ""));

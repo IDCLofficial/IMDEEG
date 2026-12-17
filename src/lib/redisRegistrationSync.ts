@@ -22,7 +22,7 @@ const NIN_RE = /^\d{11}$/;
 // just overwritten in place and left to expire on its own TTL, so a sync never needs to clean
 // anything up. A miss here just means "ask the database", never "not registered".
 const EXAM_NIN_PREFIX = "exam-nin:v1";
-const EXAM_NIN_TTL_MS = 24 * 60 * 60_000;
+export const EXAM_NIN_TTL_MS = 24 * 60 * 60_000;
 export function examNinKey(nin: string) {
 	return `${EXAM_NIN_PREFIX}:${nin}`;
 }

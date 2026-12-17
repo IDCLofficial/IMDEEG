@@ -174,6 +174,10 @@ export async function getSharedRedisValue(key: string) {
 	return redisCommand<unknown>(["GET", key]);
 }
 
+export async function setSharedRedisValue(key: string, value: string, ttlMs: number) {
+	await redisCommand(["SET", key, value, "PX", ttlMs]);
+}
+
 export async function getSharedRedisSetMembers(key: string) {
 	const result = await redisCommand<unknown>(["SMEMBERS", key]);
 	if (!Array.isArray(result)) throw new Error(`Redis key ${key} is not a set.`);
