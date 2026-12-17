@@ -13,7 +13,7 @@ type Session = {
 	closesAt: string;
 };
 
-type Details = { course: string; group: "A" | "B" | null; sessions: Session[] };
+type Details = { name: string; course: string; group: "A" | "B" | null; sessions: Session[] };
 
 type Result =
 	| null
@@ -48,6 +48,17 @@ const ERRORS: Record<string, { title: string; body: string }> = {
 		title: "NIN not verified",
 		body: "Your NIN is not verified, you are not eligible for this pre admission.",
 	},
+};
+
+const titleCase = (name: string) =>
+	name
+		.toLowerCase()
+		.replace(/(^|[\s'-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
+
+// Greeting by the hour in West Africa Time (UTC+1).
+const greeting = (ms: number) => {
+	const hour = new Date(ms + 3600000).getUTCHours();
+	return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 };
 
 export function ExamNinForm() {
@@ -227,7 +238,11 @@ export function ExamNinForm() {
 				</div>
 
 				<div>
-					<h2 className="text-lg font-bold text-[#1e1e1e]">Your exam details</h2>
+					<h2 className="text-xl font-bold text-[#1e1e1e]">
+						{greeting(t)}
+						{details.name ? `, ${titleCase(details.name)}` : ""} 👋
+					</h2>
+					<p className="mt-1 text-sm text-gray-600">Here are your exam details.</p>
 					<dl className="mt-3 divide-y divide-gray-200 rounded-lg border border-gray-200 text-sm">
 						<div className="flex justify-between gap-4 p-3">
 							<dt className="text-gray-600">Course</dt>

@@ -64,6 +64,13 @@ const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined => {
 	return stream === "1" ? "A" : stream === "2" ? "B" : undefined;
 };
 
+// Greeting name: registrations follow NIN-slip order (surname first), so the second name is the
+// given name. A single-name registration uses that name.
+const displayName = (fullName: unknown) => {
+	const parts = String(fullName ?? "").trim().split(/\s+/).filter(Boolean);
+	return parts[1] ?? parts[0] ?? "";
+};
+
 const last4 = (value: unknown) => String(value ?? "").replace(/\D/g, "").slice(-4);
 
 export async function POST(req: Request) {
@@ -196,7 +203,7 @@ export async function POST(req: Request) {
 			ok: true,
 			code: "details",
 			serverNow: now.toISOString(),
-			details: { course, group: group ?? null, sessions },
+			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
 		});
 	} catch (error) {
 		console.error("Pre-admission exam NIN check failed:", error);
