@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
 import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
 import { examLinkFor } from "@/lib/examLinks";
-import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -141,7 +141,7 @@ export async function POST(req: Request) {
 				return {
 					day: dayLabel(e.date),
 					slot: SLOTS[e.slot].label,
-					time: `${to12h(SLOTS[e.slot].start)} to ${to12h(SLOTS[e.slot].end)}`,
+					time: `${to12h(entryTimes(e).start)} to ${to12h(entryTimes(e).end)}`,
 					group: e.group ?? null,
 					opensAt: opensAt.toISOString(),
 					closesAt: closesAt.toISOString(),
