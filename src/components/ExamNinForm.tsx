@@ -135,7 +135,13 @@ export function ExamNinForm() {
 		if (loading) return;
 		setLoading(true);
 		setResult(null);
-		const r = await call({ nin, action: "enter" });
+		// Retry briefly if the portal is busy, as with the NIN check.
+		let r: Result = null;
+		for (let attempt = 0; attempt < 4; attempt++) {
+			r = await call({ nin, action: "enter" });
+			if (r?.code !== "busy" && r?.code !== "unavailable") break;
+			await new Promise((res) => setTimeout(res, 600 + Math.random() * 1800));
+		}
 		setLoading(false);
 		if (r?.code === "entered") {
 			setEntered(true);
@@ -172,10 +178,12 @@ export function ExamNinForm() {
 			.filter((x) => t < +new Date(x.opensAt))
 			.sort((a, b) => +new Date(a.opensAt) - +new Date(b.opensAt))[0];
 		const groupText = details.group
-			? `Group ${details.group}`
+			? details.group === "A"
+				? "Morning Batch"
+				: "Afternoon Batch"
 			: details.sessions.some((x) => x.group)
 				? "Not yet assigned"
-				: "No group for this course";
+				: "No batch for this course";
 
 		let status: { tone: "green" | "amber"; title: string; body: string };
 		if (open) {
@@ -225,7 +233,7 @@ export function ExamNinForm() {
 							<dd className="text-right font-semibold">{details.course}</dd>
 						</div>
 						<div className="flex justify-between gap-4 p-3">
-							<dt className="text-gray-600">Group</dt>
+							<dt className="text-gray-600">Batch</dt>
 							<dd className="text-right font-semibold">{groupText}</dd>
 						</div>
 						<div className="flex justify-between gap-4 p-3">
@@ -236,7 +244,7 @@ export function ExamNinForm() {
 										{x.day}
 										<span className="block font-normal text-gray-600">
 											{x.slot}, {x.time}
-											{x.group ? ` (Group ${x.group})` : ""}
+											{x.group ? ` (${x.group === "A" ? "Morning Batch" : "Afternoon Batch"})` : ""}
 										</span>
 									</p>
 								))}
@@ -256,10 +264,10 @@ export function ExamNinForm() {
 				<button
 					type="button"
 					onClick={enterExam}
-					disabled={!open || loading || entered}
+					disabled
 					className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
 				>
-					{loading ? "Checking…" : "Enter Exam"}
+					Enter Exam
 				</button>
 
 				{entered && (

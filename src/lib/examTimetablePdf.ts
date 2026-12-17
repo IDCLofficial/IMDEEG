@@ -63,7 +63,7 @@ export function buildExamTimetablePdf() {
 		"You can only write the exam if you are registered for the SkillUp Cohort 5 program.",
 		"Your NIN must be verified before you are allowed to take the exam.",
 		"The exam opens only to you on your assigned day and time. All times are West Africa Time (WAT).",
-		"For courses split into Group A and Group B, Group A writes in the morning and Group B at noon.",
+		"For courses split into batches, the Morning Batch writes in the morning and the Afternoon Batch at noon.",
 		"Pay attention to every instruction given for the exam.",
 	];
 	y += 8;

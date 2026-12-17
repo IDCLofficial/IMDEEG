@@ -192,7 +192,7 @@ export async function POST(req: Request) {
 		const now = new Date();
 		const access = getExamAccess(course, { group, now });
 
-		// Action "enter": issue the exam pass, only if the exam is open right now.
+		// Action "enter": release the exam link, only if this candidate's exam is open right now.
 		if (input.action === "enter") {
 			if (access.state !== "open") {
 				return NextResponse.json(
@@ -200,22 +200,8 @@ export async function POST(req: Request) {
 					{ status: 409 },
 				);
 			}
-			const exp = Math.floor(slotWindow(access.entry).closesAt.getTime() / 1000);
 			// The open session says which group is writing now (Group A morning, Group B noon).
-			const url = examLinkFor(course, access.entry.group);
-			const response = NextResponse.json({ ok: true, code: "entered", url });
-			response.cookies.set(
-				EXAM_PASS_COOKIE,
-				createExamPass({ rid: String(candidate.id ?? ""), course, exp }),
-				{
-					httpOnly: true,
-					secure: process.env.NODE_ENV === "production",
-					sameSite: "strict",
-					path: "/",
-					maxAge: exp - Math.floor(now.getTime() / 1000),
-				},
-			);
-			return response;
+			return NextResponse.json({ ok: true, code: "entered", url: examLinkFor(course, access.entry.group) });
 		}
 
 		// Action "check": show the candidate their course, group and exam time.
@@ -240,12 +226,6 @@ export async function POST(req: Request) {
 			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
 		});
 	} catch (error) {
-		if (error instanceof ExamLookupBusyError) {
-			return NextResponse.json(
-				{ ok: false, code: "busy", message: "The exam portal is very busy right now. Please try again in a moment." },
-				{ status: 503, headers: { "Retry-After": "2" } },
-			);
-		}
 		console.error("Pre-admission exam NIN check failed:", error);
 		return NextResponse.json(
 			{ ok: false, code: "unavailable", message: "We couldn't check your NIN right now. Please try again shortly." },
