@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import {
+	getSharedRedisSetMembers,
 	getSharedRedisValue,
 	isSharedRedisConfigured,
 	runSharedRedisPipeline,
@@ -44,14 +45,12 @@ function snapshotIndexKey(snapshotId: string) {
 async function removeSnapshot(snapshotId: string) {
 	assertSnapshotId(snapshotId);
 	const indexKey = snapshotIndexKey(snapshotId);
-	const value = await getSharedRedisValue(indexKey);
-	if (value !== null && !Array.isArray(value)) {
-		throw new Error("Redis registration snapshot index has an invalid shape.");
-	}
-	const ids = (value ?? []) as unknown[];
+	// The index is a Redis set (built with SADD), so it must be read with SMEMBERS, not GET —
+	// GET on a set key fails with WRONGTYPE, which was silently breaking cleanup every run.
+	const ids = await getSharedRedisSetMembers(indexKey);
 	const keys: string[] = [];
 	for (const id of ids) {
-		if (typeof id !== "string" || !UUID_RE.test(id)) {
+		if (!UUID_RE.test(id)) {
 			throw new Error("Redis registration snapshot contains an invalid registration ID.");
 		}
 		keys.push(`${REDIS_PREFIX}:${snapshotId}:${id}`);

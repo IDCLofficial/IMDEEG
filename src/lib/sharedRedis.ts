@@ -174,6 +174,12 @@ export async function getSharedRedisValue(key: string) {
 	return redisCommand<unknown>(["GET", key]);
 }
 
+export async function getSharedRedisSetMembers(key: string) {
+	const result = await redisCommand<unknown>(["SMEMBERS", key]);
+	if (!Array.isArray(result)) throw new Error(`Redis key ${key} is not a set.`);
+	return result.map((value) => String(value));
+}
+
 function privateKey(namespace: string, value: string) {
 	const digest = createHash("sha256").update(value).digest("hex");
 	return `${namespace}:${digest}`;
