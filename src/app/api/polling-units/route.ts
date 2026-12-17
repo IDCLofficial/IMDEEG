@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { withPublicJsonCache } from "@/lib/publicJsonCache";
 
 export const runtime = "nodejs";
 
@@ -104,31 +105,33 @@ function loadImoPollingUnits(): Promise<PollingUnit[]> {
 }
 
 export async function GET(request: Request) {
-	const { searchParams } = new URL(request.url);
-	const lga = searchParams.get("lga")?.trim() ?? "";
-	const ward = searchParams.get("ward")?.trim() ?? "";
+	return withPublicJsonCache(request, "polling-units", 60 * 60_000, async () => {
+		const { searchParams } = new URL(request.url);
+		const lga = searchParams.get("lga")?.trim() ?? "";
+		const ward = searchParams.get("ward")?.trim() ?? "";
 
-	try {
-		const imoPollingUnits = await loadImoPollingUnits();
-		const normalizedLga = normalize(lga);
-		const normalizedWard = normalize(ward);
-		const data = imoPollingUnits
-			.filter((unit) => !normalizedLga || normalize(unit.lga) === normalizedLga)
-			.filter(
-				(unit) => !normalizedWard || normalize(unit.ward) === normalizedWard,
-			)
-			.map(({ name, code, ward: wardName }) => ({
-				name,
-				code,
-				ward: wardName,
-			}));
+		try {
+			const imoPollingUnits = await loadImoPollingUnits();
+			const normalizedLga = normalize(lga);
+			const normalizedWard = normalize(ward);
+			const data = imoPollingUnits
+				.filter((unit) => !normalizedLga || normalize(unit.lga) === normalizedLga)
+				.filter(
+					(unit) => !normalizedWard || normalize(unit.ward) === normalizedWard,
+				)
+				.map(({ name, code, ward: wardName }) => ({
+					name,
+					code,
+					ward: wardName,
+				}));
 
-		return NextResponse.json({ state: "IMO", count: data.length, data });
-	} catch (error) {
-		console.error("Polling-unit CSV conversion failed:", error);
-		return NextResponse.json(
-			{ data: [], message: "Polling-unit data could not be loaded." },
-			{ status: 500 },
-		);
-	}
+			return NextResponse.json({ state: "IMO", count: data.length, data });
+		} catch (error) {
+			console.error("Polling-unit CSV conversion failed:", error);
+			return NextResponse.json(
+				{ data: [], message: "Polling-unit data could not be loaded." },
+				{ status: 500 },
+			);
+		}
+	}, { shouldStore: !new URL(request.url).search });
 }

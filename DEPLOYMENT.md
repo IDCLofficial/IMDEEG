@@ -111,12 +111,19 @@ The migration creates a concurrent expression index for normalized NIN lookups
 on its first run; run `npm run db:migrate` during a lower-traffic window and
 verify index completion in the provider before targeting high lookup rates.
 
-The NIN status endpoint needs no cache service: it uses a bounded in-process
-cache (up to 1,000 minimal status entries, kept for up to five minutes and fresh
-for 30 seconds). It marks an outage fallback with `stale: true` and cached
-responses intentionally omit registration details. If no recent cached result
-exists, it returns HTTP 503; it never treats a database error as verification.
-Exam-pass issuance always checks the database directly.
+Public JSON GETs check Redis first: bank and university lists (24 hours),
+unfiltered polling-unit data (one hour), the default publication list (30
+seconds), publication metadata (five minutes), and aggregate course counts (30
+seconds). Redis hits include `X-Shared-Cache: HIT`; per-process fallback hits
+show `LOCAL`. Misses are filled from their source and marked `MISS`. Query
+variants that could create unbounded cache keys are marked `BYPASS`. The NIN
+status endpoint uses the same Redis-first approach
+for minimal status results, fresh for 30 seconds and retained up to five
+minutes; an outage fallback is marked `stale: true` and omits registration
+details. Without a recent cache it returns HTTP 503, never an inferred
+verification. Private registration responses, admin/export routes, and large
+publication streams are intentionally not cached. Exam-pass issuance always
+checks the database directly.
 
 For multi-instance status caching and exam verification rate-limit coordination,
 configure `REDIS_URL` with a managed private Redis URL (prefer the `rediss://`

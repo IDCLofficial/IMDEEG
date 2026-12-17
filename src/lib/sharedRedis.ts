@@ -17,6 +17,7 @@ export type CachedRegistrationStatus = {
 };
 
 const localStatusCache = new Map<string, CachedRegistrationStatus>();
+const localJsonCache = new Map<string, { value: string; expiresAt: number }>();
 const MAX_LOCAL_CACHE_ENTRIES = 1_000;
 const globalForRedis = globalThis as typeof globalThis & {
 	redisClient?: Redis;
@@ -119,6 +120,68 @@ async function redisCommand<T>(command: RedisValue[]): Promise<T> {
 function privateKey(namespace: string, value: string) {
 	const digest = createHash("sha256").update(value).digest("hex");
 	return `${namespace}:${digest}`;
+}
+
+function localJsonCacheKey(namespace: string, key: string) {
+	return privateKey(`public-json:v1:${namespace}`, key);
+}
+
+type JsonCacheRead<T> =
+	| { hit: true; value: T; source: "memory" | "redis" }
+	| { hit: false };
+
+function getLocalJsonCache<T>(namespace: string, key: string): JsonCacheRead<T> {
+	const cacheKey = localJsonCacheKey(namespace, key);
+	const entry = localJsonCache.get(cacheKey);
+	if (!entry) return { hit: false };
+	if (entry.expiresAt <= Date.now()) {
+		localJsonCache.delete(cacheKey);
+		return { hit: false };
+	}
+	try {
+		return { hit: true, value: JSON.parse(entry.value) as T, source: "memory" };
+	} catch (error) {
+		console.error("Ignoring invalid local public-response cache entry:", error);
+		localJsonCache.delete(cacheKey);
+		return { hit: false };
+	}
+}
+
+export async function getSharedJsonCache<T>(namespace: string, key: string) {
+	const local = getLocalJsonCache<T>(namespace, key);
+	try {
+		if (!isSharedRedisConfigured()) return local;
+		const value = await redisCommand<string | null>(["GET", localJsonCacheKey(namespace, key)]);
+		if (value === null) return local;
+		return { hit: true, value: JSON.parse(value) as T, source: "redis" };
+	} catch (error) {
+		console.error("Could not read shared public-response cache; using local cache:", error);
+		return local;
+	}
+}
+
+export async function setSharedJsonCache(
+	namespace: string,
+	key: string,
+	value: unknown,
+	ttlMs: number,
+) {
+	const cacheKey = localJsonCacheKey(namespace, key);
+	const serialized = JSON.stringify(value);
+	if (serialized === undefined) throw new Error("Public-response cache value is not JSON serializable.");
+
+	const now = Date.now();
+	for (const [existingKey, entry] of localJsonCache) {
+		if (entry.expiresAt <= now) localJsonCache.delete(existingKey);
+	}
+	if (!localJsonCache.has(cacheKey) && localJsonCache.size >= MAX_LOCAL_CACHE_ENTRIES) {
+		const oldestKey = localJsonCache.keys().next().value;
+		if (oldestKey) localJsonCache.delete(oldestKey);
+	}
+	localJsonCache.set(cacheKey, { value: serialized, expiresAt: now + ttlMs });
+
+	if (!isSharedRedisConfigured()) return;
+	await redisCommand(["SET", cacheKey, serialized, "PX", ttlMs]);
 }
 
 function getLocalCachedStatus(nin: string) {

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import {
 	getCachedRegistrationStatus,
+	getSharedJsonCache,
 	hashRateLimitKey,
 	incrementSharedCounter,
 	isSharedRedisConfigured,
+	setSharedJsonCache,
 	setCachedRegistrationStatus,
 } from "./sharedRedis";
 
@@ -85,6 +87,19 @@ test("registration status cache works in-process without Redis", async () => {
 	assert.equal(cached?.verified, false);
 	assert.equal(cached?.status, "pending");
 	assert.equal(typeof cached?.cachedAt, "number");
+});
+
+test("public JSON cache reads and writes in-process without Redis", async () => {
+	delete process.env.UPSTASH_REDIS_REST_URL;
+	delete process.env.UPSTASH_REDIS_REST_TOKEN;
+	const payload = { count: 2, data: ["a", "b"] };
+	await setSharedJsonCache("test-public-list", "/list", payload, 30_000);
+
+	assert.deepEqual(await getSharedJsonCache("test-public-list", "/list"), {
+		hit: true,
+		value: payload,
+		source: "memory",
+	});
 });
 
 test("partial Redis configuration is rejected", () => {
