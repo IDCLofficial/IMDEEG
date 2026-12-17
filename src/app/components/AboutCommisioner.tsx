@@ -1,7 +1,6 @@
 "use client"
 
 import Image from "next/image";
-import { AppLink } from "./AppLink";
 import { motion } from "framer-motion";
 
 interface AboutCommisionerProps {

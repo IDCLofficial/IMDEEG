@@ -22,6 +22,7 @@ type Result =
 			code:
 				| "not_registered"
 				| "not_verified"
+				| "phone_mismatch"
 				| "not_open"
 				| "unknown_course"
 				| "unavailable"
@@ -44,6 +45,10 @@ const ERRORS: Record<string, { title: string; body: string }> = {
 		title: "NIN not verified",
 		body: "Your NIN is not verified, you are not eligible for this pre admission.",
 	},
+	phone_mismatch: {
+		title: "Phone number does not match",
+		body: "The last four digits do not match the phone number on your registration. Please check and try again.",
+	},
 };
 
 const titleCase = (name: string) =>
@@ -65,6 +70,9 @@ export function ExamNinForm() {
 	const [entered, setEntered] = useState(false);
 	const [examUrl, setExamUrl] = useState<string | null>(null);
 	const [nin, setNin] = useState("");
+	const [phoneLast4, setPhoneLast4] = useState("");
+	const [phoneStep, setPhoneStep] = useState(false);
+	const [phoneTouched, setPhoneTouched] = useState(false);
 	const [touched, setTouched] = useState(false);
 	const [loading, setLoading] = useState(false);
 	const [result, setResult] = useState<Result>(null);
@@ -82,6 +90,11 @@ export function ExamNinForm() {
 			: nin.length !== NIN_LENGTH
 				? `Your NIN must be exactly ${NIN_LENGTH} digits. You have entered ${nin.length}.`
 				: "";
+	const phoneError = !phoneTouched
+		? ""
+		: phoneLast4.length !== 4
+			? "Enter the last 4 digits of your registered phone number."
+			: "";
 	const call = async (payload: Record<string, string>): Promise<Result> => {
 		try {
 			const res = await fetch("/api/pre-admission-exam/verify", {
@@ -126,6 +139,38 @@ export function ExamNinForm() {
 			setEntered(false);
 			setTouched(false);
 			setStep(2);
+		} else if (r?.code === "nin_found") {
+			setPhoneStep(true);
+			setPhoneTouched(false);
+			setPhoneLast4("");
+		} else {
+			setResult(r);
+		}
+	};
+
+	const submitPhoneLast4 = async (e: React.FormEvent<HTMLFormElement>) => {
+		e.preventDefault();
+		setPhoneTouched(true);
+		if (phoneLast4.length !== 4 || loading) return;
+
+		setLoading(true);
+		setResult(null);
+		let r: Result = null;
+		for (let attempt = 0; attempt < 5; attempt++) {
+			r = await call({ nin, phoneLast4 });
+			if (r?.code !== "busy" && r?.code !== "unavailable") break;
+			await new Promise((res) => setTimeout(res, 800 + Math.random() * 2200));
+		}
+		setLoading(false);
+
+		if (r?.code === "details" && r.details) {
+			setDetails(r.details);
+			setSkew(r.serverNow ? new Date(r.serverNow).getTime() - Date.now() : 0);
+			setNow(Date.now());
+			setEntered(false);
+			setPhoneStep(false);
+			setPhoneTouched(false);
+			setStep(2);
 		} else {
 			setResult(r);
 		}
@@ -138,7 +183,7 @@ export function ExamNinForm() {
 		// Retry briefly if the portal is busy, as with the NIN check.
 		let r: Result = null;
 		for (let attempt = 0; attempt < 4; attempt++) {
-			r = await call({ nin, action: "enter" });
+			r = await call({ nin, phoneLast4, action: "enter" });
 			if (r?.code !== "busy" && r?.code !== "unavailable") break;
 			await new Promise((res) => setTimeout(res, 600 + Math.random() * 1800));
 		}
@@ -156,6 +201,9 @@ export function ExamNinForm() {
 	const changeNin = () => {
 		setStep(1);
 		setDetails(null);
+		setPhoneStep(false);
+		setPhoneLast4("");
+		setPhoneTouched(false);
 		setTouched(false);
 		setResult(null);
 	};
@@ -170,6 +218,58 @@ export function ExamNinForm() {
 
 	const buttonClass =
 		"w-full rounded-lg bg-primary-green px-6 py-3 text-base font-semibold text-white transition hover:brightness-110 disabled:opacity-60";
+
+	if (phoneStep) {
+		return (
+			<form onSubmit={submitPhoneLast4} noValidate className="space-y-5">
+				<div>
+					<label htmlFor="phone-last4" className="block text-lg font-bold text-[#1e1e1e]">
+						Confirm your registered phone number
+					</label>
+					<p id="phone-last4-help" className="mt-1 text-sm text-gray-600">
+						Enter the last 4 digits of the phone number on your SkillUp Imo Cohort 5 registration.
+					</p>
+				</div>
+
+				<div>
+					<input
+						id="phone-last4"
+						name="phone-last4"
+						type="text"
+						inputMode="numeric"
+						autoComplete="off"
+						maxLength={4}
+						placeholder="Last 4 digits"
+						value={phoneLast4}
+						onChange={(e) => {
+							setResult(null);
+							setPhoneLast4(e.target.value.replace(/\D/g, "").slice(0, 4));
+						}}
+						onBlur={() => setPhoneTouched(true)}
+						aria-describedby="phone-last4-help phone-last4-error"
+						aria-invalid={!!phoneError}
+						className={`w-full rounded-lg border-2 bg-white px-4 py-3 text-lg tracking-widest outline-none transition focus:border-primary-green ${phoneError ? "border-red-500" : "border-gray-300"}`}
+					/>
+					<p id="phone-last4-error" role="alert" className="mt-1.5 text-sm text-red-600">
+						{phoneError}
+					</p>
+				</div>
+
+				{resultBox}
+
+				<button
+					type="submit"
+					disabled={phoneLast4.length !== 4 || loading}
+					className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
+				>
+					{loading ? "Verifying your phone number…" : "Continue"}
+				</button>
+				<button type="button" onClick={changeNin} className="w-full text-sm font-semibold text-primary-green underline">
+					Use a different NIN
+				</button>
+			</form>
+		);
+	}
 
 	if (step === 2 && details) {
 		const t = now + skew;

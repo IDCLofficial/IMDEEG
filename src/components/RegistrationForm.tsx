@@ -363,9 +363,6 @@ export function RegistrationForm({
 	const [formError, setFormError] = useState("");
 	const [reference, setReference] = useState("");
 	const [editUrl, setEditUrl] = useState("");
-	const [lookup, setLookup] = useState<{ email: string; phone: string } | null>(
-		null,
-	);
 	const [foundRegistration, setFoundRegistration] = useState<{
 		fullName: string;
 		phoneNumber: string;
@@ -931,7 +928,6 @@ export function RegistrationForm({
 						className='btn btn-primary'
 						onClick={() => {
 							setFoundRegistration(null);
-							setLookup(null);
 							setFormError("");
 						}}
 					>
@@ -945,7 +941,6 @@ export function RegistrationForm({
 							setReference("");
 							setStep(0);
 							setFoundRegistration(null);
-							setLookup(null);
 						}}
 					>
 						Start new registration
