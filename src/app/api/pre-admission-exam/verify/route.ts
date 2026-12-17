@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
-import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
-import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import { findExamCandidates } from "@/lib/examLookup";
+import { examLinkFor } from "@/lib/examLinks";
+import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import {
 	deleteSharedKey,
 	getSharedCounter,
@@ -89,6 +89,8 @@ const displayName = (fullName: unknown) => {
 	return parts[1] ?? parts[0] ?? "";
 };
 
+const last4 = (phone: unknown) => String(phone ?? "").replace(/\D/g, "").slice(-4);
+
 export async function POST(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 	try {
@@ -112,7 +114,7 @@ export async function POST(req: Request) {
 	} catch {
 		return NextResponse.json({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
 	}
-	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
+	const input = (body ?? {}) as { nin?: unknown; action?: unknown; phoneLast4?: unknown };
 
 	const nin = String(input.nin ?? "").trim();
 	if (!/^\d{11}$/.test(nin)) {

@@ -1,6 +1,3 @@
-import Link from 'next/link';
-import { Button } from './ui/button';
-
 export default function SkillUpAd() {
   // return (
   //   <div className="bg-primary-green p-6 md:p-8 text-white shadow-lg">

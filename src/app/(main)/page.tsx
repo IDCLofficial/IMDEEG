@@ -7,7 +7,6 @@ import FeaturedPartners from "@/app/components/FeaturedPartners";
 import Stats from "@/app/components/Stats";
 import CTASection from "@/app/components/CTASection";
 import Footer from "@/app/components/Footer";
-import Advertisement from "@/app/components/Advertisement";
 import DataSection from "@/app/components/DataSection";
 import { getNewsListByCategoryId } from "./news/newsList";
 import { NewsPost } from "../../../lib/types";

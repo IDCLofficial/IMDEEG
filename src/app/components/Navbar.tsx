@@ -5,7 +5,7 @@ import NavLinks from "./NavLinks";
 import { FiMenu } from "react-icons/fi";
 import Image from "next/image";
 import OfficeHours from "./OfficeHours";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Sidebar from "./Sidebar";
 
 export const Navbar = () => {
@@ -14,20 +14,6 @@ export const Navbar = () => {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     
     const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
-    const [scrolled, setScrolled] = useState(false);
-
-    useEffect(() => {
-        const handleScroll = () => {
-            if (window.scrollY > 0) {
-                setScrolled(true);
-            } else {
-                setScrolled(false);
-            }
-        };
-
-        window.addEventListener('scroll', handleScroll);
-        return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
 
     return(
         <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 bg-[#232c39]/20 backdrop-blur-sm`}>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { FiMail, FiMapPin, FiFacebook, FiTwitter, FiInstagram, FiLinkedin } from 'react-icons/fi';
+import { FiMail, FiMapPin } from 'react-icons/fi';
 import { useState } from 'react';
 import React from 'react';
 
@@ -71,13 +71,6 @@ interface ContactInfo {
 
 // No external props; Footer owns its content
 
-const ContactItem = ({ icon, text }: { icon: React.ReactNode; text: string }) => (
-  <div className="flex items-start space-x-3">
-    <div className="text-white/70 mt-1">{icon}</div>
-    <p className="text-white/70">{text}</p>
-  </div>
-);
-
 export default function Footer() {
   // Internal content (can be swapped later to fetch from CMS)
   const logo = '/logo.png';
@@ -97,12 +90,6 @@ export default function Footer() {
       { name: 'Events', href: '/events' },
     ]
   };
-  const socialLinks = [
-    { name: 'Facebook', href: '#', icon: <FiFacebook className="h-5 w-5" /> },
-    { name: 'Twitter', href: '#', icon: <FiTwitter className="h-5 w-5" /> },
-    { name: 'LinkedIn', href: '#', icon: <FiLinkedin className="h-5 w-5" /> },
-  ];
-  const copyright = '© 2025 Imo State Ministry of Housing and Urban Development. All rights reserved';
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
   React.useEffect(() => {
