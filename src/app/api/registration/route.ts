@@ -1,10 +1,14 @@
 
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { lookupRegistration, registrationStoreErrorToResponse } from "@/lib/registrationStore";
 
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(req);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	try {
 		const { searchParams } = new URL(req.url);
 		const email = searchParams.get("email")?.trim() || null;

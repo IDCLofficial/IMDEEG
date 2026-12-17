@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import {
+	checkApiGetRateLimit,
+	checkNinGetRateLimit,
+} from "@/lib/apiGetRateLimit";
+import {
 	lookupRegistrationByNin,
 	registrationStoreErrorToResponse,
 } from "@/lib/registrationStore";
@@ -36,6 +40,9 @@ function statusResult(nin: string, cached: CachedRegistrationStatus, stale = fal
 }
 
 export async function GET(req: Request) {
+	const generalRateLimitResponse = await checkApiGetRateLimit(req);
+	if (generalRateLimitResponse) return generalRateLimitResponse;
+
 	const rawNin = new URL(req.url).searchParams.get("nin")?.trim() ?? "";
 	const nin = rawNin.replace(/[\s-]/g, "");
 
@@ -45,6 +52,9 @@ export async function GET(req: Request) {
 			{ status: 400 },
 		);
 	}
+
+	const ninRateLimitResponse = await checkNinGetRateLimit(req, nin);
+	if (ninRateLimitResponse) return ninRateLimitResponse;
 
 	let cached: CachedRegistrationStatus | null = null;
 	try {

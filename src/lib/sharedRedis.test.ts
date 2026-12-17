@@ -5,7 +5,9 @@ import {
 	getSharedJsonCache,
 	hashRateLimitKey,
 	incrementSharedCounter,
+	incrementSharedCounterWithTtl,
 	isSharedRedisConfigured,
+	runSharedRedisPipeline,
 	setSharedJsonCache,
 	setCachedRegistrationStatus,
 } from "./sharedRedis";
@@ -71,6 +73,41 @@ test("shared rate counters use an atomic expiring Redis increment", async () => 
 	assert.equal(command[2], 1);
 	assert.equal(command[3], "exam-attempts:test");
 	assert.equal(command[4], 60_000);
+});
+
+test("shared rate counters return the remaining Redis window", async () => {
+	process.env.UPSTASH_REDIS_REST_URL = "https://redis.example";
+	process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+	globalThis.fetch = async () => Response.json({ result: [4, 25_000] });
+
+	assert.deepEqual(
+		await incrementSharedCounterWithTtl("api-get-ip:test", 60_000),
+		{ count: 4, remainingMs: 25_000 },
+	);
+});
+
+test("shared Redis pipeline uses Upstash REST pipeline endpoint", async () => {
+	process.env.UPSTASH_REDIS_REST_URL = "https://redis.example/";
+	process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+	let requestUrl = "";
+	let requestBody: unknown;
+	globalThis.fetch = async (input, init) => {
+		requestUrl = String(input);
+		requestBody = JSON.parse(String(init?.body));
+		return Response.json([{ result: "OK" }, { result: 2 }]);
+	};
+
+	const results = await runSharedRedisPipeline([
+		["SET", "mirror:item", "{\"id\":\"1\"}"],
+		["SADD", "mirror:ids", "1"],
+	]);
+
+	assert.equal(requestUrl, "https://redis.example/pipeline");
+	assert.deepEqual(requestBody, [
+		["SET", "mirror:item", "{\"id\":\"1\"}"],
+		["SADD", "mirror:ids", "1"],
+	]);
+	assert.deepEqual(results, ["OK", 2]);
 });
 
 test("registration status cache works in-process without Redis", async () => {

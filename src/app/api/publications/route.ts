@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listPublications, getR2Prefix } from "../../../../lib/r2";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { withPublicJsonCache } from "@/lib/publicJsonCache";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
+  const rateLimitResponse = await checkApiGetRateLimit(req);
+  if (rateLimitResponse) return rateLimitResponse;
+
   const { searchParams } = new URL(req.url);
   const hasQueryFilters = searchParams.size > 0;
 

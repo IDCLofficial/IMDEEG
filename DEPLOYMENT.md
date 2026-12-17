@@ -139,6 +139,38 @@ and exam throttles are per process and reset on restart. When shared Redis is
 configured, exam verification fails closed with HTTP 503 if Redis is
 unavailable.
 
+All API GET handlers except the protected Redis-sync cron endpoint use a shared
+per-IP limit of 120 requests per 10 minutes. The NIN status GET endpoint has
+additional limits: 20 lookups per IP per 10 minutes and 5 lookups per normalized
+NIN per 15 minutes. Exceeded limits return HTTP 429 with `Retry-After`; counters
+use hashed Redis keys and expire automatically. `API_GET_RATE_LIMIT_ENABLED`
+defaults to `true`; set it to `false` to disable these GET limits. Only `true`
+and `false` are valid values; an invalid value returns HTTP 503. Changing this
+variable in Vercel requires a redeploy. It does not disable POST exam limits,
+Redis caching, or cron authorization. Without shared Redis, fallback counters
+are per process; if configured Redis is unavailable, the endpoint fails closed
+with HTTP 503.
+
+### Daily PostgreSQL-to-Redis registration snapshot
+
+The Vercel Cron job at `/api/cron/redis-registration-sync` copies every row and
+column in the repository's `registrations` table to a versioned Redis snapshot.
+The current repository schema defines no other persistent application tables.
+The snapshot contains personal data, including NIN and bank-account fields;
+restrict the Redis token to server-side use and secure access to the Upstash
+project. The active snapshot is switched only after the full database snapshot
+has been written, and the previous version is then removed.
+
+Set `CRON_SECRET` in Vercel and configure the `DATABASE_URL` and Redis variables
+described above. The first run creates the initial snapshot; the Hobby schedule
+runs once per day at 03:00 UTC, with Vercel's documented timing window of up to
+59 minutes. Changes made after a run can therefore remain absent from Redis for
+nearly 25 hours. This is not a five-minute or real-time sync. Run the protected
+cron endpoint manually after deployment if the initial snapshot is needed
+before the next scheduled invocation. Check the function logs for the
+`rowCount` and `snapshotId` response; a failed run leaves the previous active
+snapshot in place.
+
 Bulk seed/import/export commands are operational jobs, not request handlers.
 Run at most one at a time during database pressure and prefer dry runs first.
 The application does not currently provide a durable background job queue, so

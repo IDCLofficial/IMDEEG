@@ -2,11 +2,17 @@ import { createHash } from "node:crypto";
 import Redis from "ioredis";
 
 type RedisValue = string | number;
+export type SharedRedisCommand = [string, ...RedisValue[]];
 
 const COUNTER_SCRIPT = [
 	"local count = redis.call('INCR', KEYS[1])",
 	"if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
 	"return count",
+].join("\n");
+const COUNTER_WITH_TTL_SCRIPT = [
+	"local count = redis.call('INCR', KEYS[1])",
+	"if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
+	"return {count, redis.call('PTTL', KEYS[1])}",
 ].join("\n");
 
 export type CachedRegistrationStatus = {
@@ -115,6 +121,57 @@ async function redisCommand<T>(command: RedisValue[]): Promise<T> {
 	if (payload.error) throw new Error(`Shared Redis command failed: ${payload.error}`);
 	if (!("result" in payload)) throw new Error("Shared Redis returned an invalid response.");
 	return payload.result as T;
+}
+
+export async function runSharedRedisPipeline(commands: SharedRedisCommand[]) {
+	if (commands.length === 0) return [];
+
+	if (process.env.REDIS_URL?.trim()) {
+		const client = await getRedisClient();
+		const pipeline = client.pipeline();
+		for (const [command, ...args] of commands) {
+			pipeline.call(command, ...args.map(String));
+		}
+		const results = await pipeline.exec();
+		if (!results) throw new Error("Shared Redis returned no pipeline results.");
+		for (const [error] of results) {
+			if (error) throw new Error(`Shared Redis pipeline command failed: ${error.message}`);
+		}
+		return results.map(([, result]) => result);
+	}
+
+	const config = redisConfig();
+	if (!config) throw new Error("Shared Redis is not configured.");
+	const response = await fetch(`${config.url}/pipeline`, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${config.token}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify(commands),
+		signal: AbortSignal.timeout(2_000),
+		cache: "no-store",
+	});
+	if (!response.ok) {
+		throw new Error(`Shared Redis pipeline failed with HTTP ${response.status}.`);
+	}
+	const results = await response.json() as Array<{ result?: unknown; error?: string }>;
+	if (!Array.isArray(results) || results.length !== commands.length) {
+		throw new Error("Shared Redis returned invalid pipeline results.");
+	}
+	for (const result of results) {
+		if (result.error) {
+			throw new Error(`Shared Redis pipeline command failed: ${result.error}`);
+		}
+		if (!("result" in result)) {
+			throw new Error("Shared Redis returned an invalid pipeline result.");
+		}
+	}
+	return results.map(({ result }) => result);
+}
+
+export async function getSharedRedisValue(key: string) {
+	return redisCommand<unknown>(["GET", key]);
 }
 
 function privateKey(namespace: string, value: string) {
@@ -256,6 +313,25 @@ export async function incrementSharedCounter(key: string, ttlMs: number) {
 		key,
 		ttlMs,
 	]);
+}
+
+export async function incrementSharedCounterWithTtl(key: string, ttlMs: number) {
+	const result = await redisCommand<unknown>([
+		"EVAL",
+		COUNTER_WITH_TTL_SCRIPT,
+		1,
+		key,
+		ttlMs,
+	]);
+	if (!Array.isArray(result) || result.length !== 2) {
+		throw new Error("Shared Redis returned an invalid rate-limit counter.");
+	}
+	const count = Number(result[0]);
+	const remainingMs = Number(result[1]);
+	if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(remainingMs) || remainingMs < 0) {
+		throw new Error("Shared Redis returned an invalid rate-limit counter.");
+	}
+	return { count, remainingMs };
 }
 
 export async function getSharedCounter(key: string) {

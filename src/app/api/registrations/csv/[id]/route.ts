@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import {
 	deleteRegistration,
 	getRegistrationById,
@@ -13,6 +14,9 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, context: Ctx) {
+	const rateLimitResponse = await checkApiGetRateLimit(req);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	try {
 		const { id } = await context.params;
 		if (!isValidRegistrationId(id)) {

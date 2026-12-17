@@ -1,4 +1,4 @@
-import { EXAM_TIMETABLE, SLOTS } from "@/lib/examTimetable";
+import { EXAM_TIMETABLE, SLOTS, entryTimes } from "@/lib/examTimetable";
 import { PAGE, PdfPage, buildPdf, wrap } from "@/lib/simplePdf";
 
 const GREEN: [number, number, number] = [0.07, 0.57, 0.34];
@@ -43,7 +43,7 @@ export function buildExamTimetablePdf() {
 	y += 26;
 
 	EXAM_TIMETABLE.forEach((entry, i) => {
-		const slot = SLOTS[entry.slot];
+		const slot = { label: SLOTS[entry.slot].label, ...entryTimes(entry) };
 		const courses = entry.courses.join(", ") + (entry.group ? ` (Group ${entry.group})` : "");
 		const lines = wrap(courses, COURSE_WIDTH, 11);
 		const h = Math.max(44, lines.length * 15 + 24);

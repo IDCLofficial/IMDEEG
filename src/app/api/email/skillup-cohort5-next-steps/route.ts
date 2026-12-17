@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { Resend } from "resend";
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -468,6 +469,9 @@ async function sendChunk(
 }
 
 export async function GET(req: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(req);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	const config = readConfig();
 	if (!config) {
 		return NextResponse.json(

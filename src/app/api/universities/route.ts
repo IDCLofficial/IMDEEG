@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { withPublicJsonCache } from "@/lib/publicJsonCache";
 
 export const runtime = "nodejs";
@@ -34,6 +35,9 @@ const getDepartmentNames = (payload: unknown): string[] => {
 };
 
 export async function GET(req: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(req);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	return withPublicJsonCache(req, "universities", 24 * 60 * 60_000, async () => {
 		try {
 			const response = await fetch(

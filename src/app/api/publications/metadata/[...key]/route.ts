@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicationMetadata } from "../../../../../../lib/r2";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { withPublicJsonCache } from "@/lib/publicJsonCache";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,9 @@ function decodeKey(segments: string[]): string {
 }
 
 export async function GET(req: NextRequest, context: RouteContext) {
+  const rateLimitResponse = await checkApiGetRateLimit(req);
+  if (rateLimitResponse) return rateLimitResponse;
+
   return withPublicJsonCache(req, "publication-metadata", 5 * 60_000, async () => {
     const { key: segments } = await context.params;
 

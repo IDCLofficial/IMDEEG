@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { withPublicJsonCache } from "@/lib/publicJsonCache";
 
 export const runtime = "nodejs";
@@ -105,6 +106,9 @@ function loadImoPollingUnits(): Promise<PollingUnit[]> {
 }
 
 export async function GET(request: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(request);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	return withPublicJsonCache(request, "polling-units", 60 * 60_000, async () => {
 		const { searchParams } = new URL(request.url);
 		const lga = searchParams.get("lga")?.trim() ?? "";
