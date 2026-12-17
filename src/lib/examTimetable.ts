@@ -52,6 +52,7 @@ export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
 const COURSE_ALIASES: Record<string, Course> = Object.fromEntries([
 	...LEGACY_COURSES.map((c) => [norm(c), "Video & Photo Editing" as Course]),
 	["computerappreciation", "Computer Appreciation" as Course],
+	["graphics design", "Graphic Design" as Course],
 ]);
 
 function norm(value: string) {
