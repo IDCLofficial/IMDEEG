@@ -1,35 +1,20 @@
 import { NextResponse } from "next/server";
-import { findExamCandidates } from "@/lib/examLookup";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
-import { hashRateLimitKey, incrementSharedCounter, isSharedRedisConfigured } from "@/lib/sharedRedis";
+import { examNinKey } from "@/lib/redisRegistrationSync";
+import { listRegistrations } from "@/lib/registrationStore";
+import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache } from "@/lib/sharedRedis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Once a candidate is verified their record barely changes, so it's cached for a while.
+// Nothing is cached for anyone not (yet) verified, so a later verification shows up right away.
+const VERIFIED_CACHE_NAMESPACE = "exam-verify-candidate";
+const VERIFIED_CACHE_TTL_MS = 10 * 60_000;
+
 // A NIN is verified when the registration's `status` is "verified" ("pending" otherwise).
 const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
-
-// Per-IP throttle. Generous, because cyber cafes and campuses put many candidates behind one IP.
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_ATTEMPTS = 300;
-const attempts = new Map<string, { count: number; resetAt: number }>();
-
-async function tooMany(ip: string) {
-	if (isSharedRedisConfigured()) {
-		const count = await incrementSharedCounter(hashRateLimitKey("exam-attempts:v1", ip), WINDOW_MS);
-		return count > MAX_ATTEMPTS;
-	}
-
-	const now = Date.now();
-	const entry = attempts.get(ip);
-	if (!entry || entry.resetAt < now) {
-		attempts.set(ip, { count: 1, resetAt: now + WINDOW_MS });
-		return false;
-	}
-	entry.count += 1;
-	return entry.count > MAX_ATTEMPTS;
-}
 
 const to12h = (hhmm: string) => {
 	const [h, m] = hhmm.split(":").map(Number);
@@ -52,22 +37,6 @@ const displayName = (fullName: unknown) => {
 };
 
 export async function POST(req: Request) {
-	const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-	try {
-		if (await tooMany(ip)) {
-			return NextResponse.json(
-				{ ok: false, code: "rate_limited", message: "Too many attempts. Please wait a few minutes and try again." },
-				{ status: 429 },
-			);
-		}
-	} catch (error) {
-		console.error("Pre-admission exam rate limit check failed:", error);
-		return NextResponse.json(
-			{ ok: false, code: "unavailable", message: "Verification is temporarily unavailable. Please try again shortly." },
-			{ status: 503 },
-		);
-	}
-
 	let body: unknown;
 	try {
 		body = await req.json();
@@ -85,17 +54,44 @@ export async function POST(req: Request) {
 	}
 
 	try {
-		const data = await findExamCandidates(nin);
+		let candidate: Record<string, unknown> | null = null;
 
-		// Only outcomes and the candidate's own exam details are returned, never raw records.
-		if (data.length === 0) {
-			return NextResponse.json({ ok: false, code: "not_registered" });
+		// Bulk mirror, refreshed by the cron sync job: covers the "everyone checks for the
+		// first time at once" rush. A miss here just means "ask the database", never "not
+		// registered" — the mirror only ever short-circuits on a hit.
+		try {
+			const mirrored = await getSharedRedisValue(examNinKey(nin));
+			if (typeof mirrored === "string") candidate = JSON.parse(mirrored) as Record<string, unknown>;
+		} catch (error) {
+			console.error("Exam-NIN bulk mirror lookup failed; falling back to the database:", error);
 		}
-		// The NIN must be on the list AND verified to go any further.
-		if (!data.some((r: Record<string, unknown>) => isVerified(r))) {
+
+		if (!candidate) {
+			const cached = await getSharedJsonCache<Record<string, unknown>>(VERIFIED_CACHE_NAMESPACE, nin);
+			if (cached.hit) {
+				candidate = cached.value;
+			} else {
+				// Same lookup as GET /api/registrations/csv?nin=... — one simple call, nothing bespoke.
+				const { data } = await listRegistrations({ limit: 1, offset: 0, sort: "created_at", filters: { nin } });
+
+				// Only outcomes and the candidate's own exam details are returned, never raw records.
+				if (data.length === 0) {
+					return NextResponse.json({ ok: false, code: "not_registered" });
+				}
+				// The NIN must be on the list AND verified to go any further.
+				if (!isVerified(data[0])) {
+					return NextResponse.json({ ok: false, code: "not_verified" });
+				}
+				candidate = data[0];
+				await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, candidate, VERIFIED_CACHE_TTL_MS);
+			}
+		}
+
+		// The bulk mirror holds every candidate regardless of status, so this is re-checked
+		// here even though the per-request cache and the database path already guarantee it.
+		if (!isVerified(candidate)) {
 			return NextResponse.json({ ok: false, code: "not_verified" });
 		}
-		const candidate = data.find((r: Record<string, unknown>) => isVerified(r)) as Record<string, unknown>;
 
 		const course = resolveCourse(String(candidate.selected_course ?? ""));
 		if (!course) {

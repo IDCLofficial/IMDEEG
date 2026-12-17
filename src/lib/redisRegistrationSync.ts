@@ -17,12 +17,14 @@ const LOCK_ID = 1;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIN_RE = /^\d{11}$/;
 
-// Compact NIN-keyed mirror, kept alongside the full by-id one: the exam gate (and anything
-// else that only needs to look a candidate up by NIN) reads this instead of querying Postgres.
-export const EXAM_NIN_PREFIX = "dbmirror:v1:exam-nin";
-export const EXAM_NIN_ACTIVE_KEY = `${EXAM_NIN_PREFIX}:active`;
-const examNinIndexKey = (snapshotId: string) => `${EXAM_NIN_PREFIX}:${snapshotId}:nins`;
-export const examNinKey = (snapshotId: string, nin: string) => `${EXAM_NIN_PREFIX}:${snapshotId}:${nin}`;
+// Flat NIN -> candidate cache for the exam gate. No snapshots, no active pointer: each key is
+// just overwritten in place and left to expire on its own TTL, so a sync never needs to clean
+// anything up. A miss here just means "ask the database", never "not registered".
+const EXAM_NIN_PREFIX = "exam-nin:v1";
+const EXAM_NIN_TTL_MS = 24 * 60 * 60_000;
+export function examNinKey(nin: string) {
+	return `${EXAM_NIN_PREFIX}:${nin}`;
+}
 
 function assertSnapshotId(value: string) {
 	if (!UUID_RE.test(value)) throw new Error("Redis registration snapshot has an invalid ID.");
@@ -60,27 +62,6 @@ async function removeSnapshot(snapshotId: string) {
 	await runSharedRedisPipeline([["DEL", indexKey]]);
 }
 
-async function removeExamNinSnapshot(snapshotId: string) {
-	assertSnapshotId(snapshotId);
-	const indexKey = examNinIndexKey(snapshotId);
-	const value = await getSharedRedisValue(indexKey);
-	if (value !== null && !Array.isArray(value)) {
-		throw new Error("Redis exam-NIN snapshot index has an invalid shape.");
-	}
-	const nins = (value ?? []) as unknown[];
-	const keys: string[] = [];
-	for (const nin of nins) {
-		if (typeof nin !== "string" || !NIN_RE.test(nin)) {
-			throw new Error("Redis exam-NIN snapshot contains an invalid NIN.");
-		}
-		keys.push(examNinKey(snapshotId, nin));
-	}
-	for (let index = 0; index < keys.length; index += 100) {
-		await runSharedRedisPipeline([["DEL", ...keys.slice(index, index + 100)]]);
-	}
-	await runSharedRedisPipeline([["DEL", indexKey]]);
-}
-
 export async function syncRegistrationsToRedis() {
 	if (!isSharedRedisConfigured()) {
 		throw new Error("Shared Redis must be configured before syncing registrations.");
@@ -101,17 +82,14 @@ export async function syncRegistrationsToRedis() {
 		const activeSnapshot = await getRedisString(ACTIVE_KEY);
 		const stagingSnapshot = await getRedisString(STAGING_KEY);
 		const retiredSnapshot = await getRedisString(RETIRED_KEY);
-		const activeExamNinSnapshot = await getRedisString(EXAM_NIN_ACTIVE_KEY);
 
 		if (retiredSnapshot && retiredSnapshot !== activeSnapshot) {
 			await removeSnapshot(retiredSnapshot);
-			await removeExamNinSnapshot(retiredSnapshot);
 		}
 		await runSharedRedisPipeline([["DEL", RETIRED_KEY]]);
 
 		if (stagingSnapshot && stagingSnapshot !== activeSnapshot) {
 			await removeSnapshot(stagingSnapshot);
-			await removeExamNinSnapshot(stagingSnapshot);
 		}
 
 		const snapshotId = randomUUID();
@@ -141,7 +119,6 @@ export async function syncRegistrationsToRedis() {
 
 			const commands: SharedRedisCommand[] = [];
 			const ids: string[] = [];
-			const nins: string[] = [];
 			for (const row of rows) {
 				const id = String(row.id);
 				if (!UUID_RE.test(id)) throw new Error("A registration has an invalid ID.");
@@ -154,22 +131,21 @@ export async function syncRegistrationsToRedis() {
 
 				const nin = String(row.nin ?? "").trim();
 				if (NIN_RE.test(nin)) {
-					nins.push(nin);
 					commands.push([
 						"SET",
-						examNinKey(snapshotId, nin),
+						examNinKey(nin),
 						JSON.stringify({
-							id,
 							full_name: String(row.full_name ?? ""),
 							status: String(row.status ?? ""),
 							selected_course: String(row.selected_course ?? ""),
 							course_stream: String(row.course_stream ?? ""),
 						}),
+						"PX",
+						EXAM_NIN_TTL_MS,
 					]);
 				}
 			}
 			commands.push(["SADD", snapshotIndexKey(snapshotId), ...ids]);
-			if (nins.length > 0) commands.push(["SADD", examNinIndexKey(snapshotId), ...nins]);
 			await runSharedRedisPipeline(commands);
 
 			rowCount += rows.length;
@@ -182,11 +158,7 @@ export async function syncRegistrationsToRedis() {
 		const publishCommands: SharedRedisCommand[] = activeSnapshot
 			? [["SET", RETIRED_KEY, activeSnapshot]]
 			: [["DEL", RETIRED_KEY]];
-		publishCommands.push(
-			["SET", ACTIVE_KEY, snapshotId],
-			["DEL", STAGING_KEY],
-			["SET", EXAM_NIN_ACTIVE_KEY, snapshotId],
-		);
+		publishCommands.push(["SET", ACTIVE_KEY, snapshotId], ["DEL", STAGING_KEY]);
 		await runSharedRedisPipeline(publishCommands);
 
 		let cleanupPending = false;
@@ -197,14 +169,6 @@ export async function syncRegistrationsToRedis() {
 			} catch (error) {
 				cleanupPending = true;
 				console.error("Could not remove the retired Redis registration snapshot:", error);
-			}
-		}
-		if (activeExamNinSnapshot) {
-			try {
-				await removeExamNinSnapshot(activeExamNinSnapshot);
-			} catch (error) {
-				cleanupPending = true;
-				console.error("Could not remove the retired Redis exam-NIN snapshot:", error);
 			}
 		}
 
