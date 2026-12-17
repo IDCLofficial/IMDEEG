@@ -10,7 +10,6 @@ export const dynamic = "force-dynamic";
 const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
 
 // Per-IP throttle. Generous, because cyber cafes and campuses put many candidates behind one IP.
-// Guessing is limited per NIN (below), which is the stricter control.
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 300;
 const attempts = new Map<string, { count: number; resetAt: number }>();
@@ -34,23 +33,6 @@ function tooMany(ip: string) {
 	return entry.count > MAX_ATTEMPTS;
 }
 
-// Per-NIN lockout: the phone check is only 4 digits, so wrong guesses are limited.
-const NIN_MAX_FAILS = 5;
-const NIN_LOCK_MS = 15 * 60 * 1000;
-const ninFails = new Map<string, { count: number; resetAt: number }>();
-
-const isLocked = (nin: string) => {
-	const e = ninFails.get(nin);
-	return !!e && e.resetAt > Date.now() && e.count >= NIN_MAX_FAILS;
-};
-const recordFail = (nin: string) => {
-	prune(ninFails);
-	const now = Date.now();
-	const e = ninFails.get(nin);
-	if (!e || e.resetAt < now) ninFails.set(nin, { count: 1, resetAt: now + NIN_LOCK_MS });
-	else e.count += 1;
-};
-
 const to12h = (hhmm: string) => {
 	const [h, m] = hhmm.split(":").map(Number);
 	return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
@@ -71,8 +53,6 @@ const displayName = (fullName: unknown) => {
 	return parts[1] ?? parts[0] ?? "";
 };
 
-const last4 = (value: unknown) => String(value ?? "").replace(/\D/g, "").slice(-4);
-
 export async function POST(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 	if (tooMany(ip)) {
@@ -88,30 +68,13 @@ export async function POST(req: Request) {
 	} catch {
 		return NextResponse.json({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
 	}
-	const input = (body ?? {}) as { nin?: unknown; phoneLast4?: unknown; action?: unknown };
+	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
 
 	const nin = String(input.nin ?? "").trim();
 	if (!/^\d{11}$/.test(nin)) {
 		return NextResponse.json(
 			{ ok: false, code: "invalid", message: "Your NIN must be exactly 11 digits." },
 			{ status: 422 },
-		);
-	}
-
-	// Step 1 sends only the NIN; later steps send the NIN with the phone digits.
-	const stepOne = input.phoneLast4 === undefined || input.phoneLast4 === null || input.phoneLast4 === "";
-	const phone4 = String(input.phoneLast4 ?? "").trim();
-	if (!stepOne && !/^\d{4}$/.test(phone4)) {
-		return NextResponse.json(
-			{ ok: false, code: "invalid", message: "Enter the last 4 digits of your registered phone number." },
-			{ status: 422 },
-		);
-	}
-
-	if (isLocked(nin)) {
-		return NextResponse.json(
-			{ ok: false, code: "rate_limited", message: "Too many incorrect attempts for this NIN. Please try again in 15 minutes." },
-			{ status: 429 },
 		);
 	}
 
@@ -126,24 +89,7 @@ export async function POST(req: Request) {
 		if (!data.some((r: Record<string, unknown>) => isVerified(r))) {
 			return NextResponse.json({ ok: false, code: "not_verified" });
 		}
-		if (stepOne) {
-			return NextResponse.json({ ok: true, code: "nin_found" });
-		}
-
-		// Second check: last 4 digits of the phone number on the registration.
-		const matches = data.filter((r: Record<string, unknown>) => last4(r.phone_number) === phone4);
-		if (matches.length === 0) {
-			recordFail(nin);
-			return NextResponse.json({ ok: false, code: "phone_mismatch" });
-		}
-		ninFails.delete(nin);
-
-		const candidate = matches.find((r: Record<string, unknown>) => isVerified(r)) as
-			| Record<string, unknown>
-			| undefined;
-		if (!candidate) {
-			return NextResponse.json({ ok: false, code: "not_verified" });
-		}
+		const candidate = data.find((r: Record<string, unknown>) => isVerified(r)) as Record<string, unknown>;
 
 		const course = resolveCourse(String(candidate.selected_course ?? ""));
 		if (!course) {
