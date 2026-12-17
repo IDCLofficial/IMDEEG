@@ -12,8 +12,8 @@ export type Slot = "morning" | "noon";
 const UTC_OFFSET = "+01:00";
 
 export const SLOTS: Record<Slot, { label: string; start: string; end: string }> = {
-	morning: { label: "Morning", start: "09:00", end: "12:00" },
-	noon: { label: "Noon", start: "13:00", end: "16:00" },
+	morning: { label: "Morning", start: "10:00", end: "12:00" },
+	noon: { label: "Noon", start: "13:00", end: "15:00" },
 };
 
 export type TimetableEntry = {
@@ -23,11 +23,19 @@ export type TimetableEntry = {
 	courses: readonly Course[];
 	/** Set when a course is split across two slots (Group A = morning, Group B = noon). */
 	group?: "A" | "B";
+	/** Optional override of the slot's default times (HH:MM, 24-hour) for this entry only. */
+	start?: string;
+	end?: string;
 };
 
+/** Start and end time for an entry: its own override, else the slot default. */
+export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">) {
+	return { start: entry.start ?? SLOTS[entry.slot].start, end: entry.end ?? SLOTS[entry.slot].end };
+}
+
 export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
-	{ date: "2026-12-17", slot: "morning", group: "A", courses: ["Graphic Design"] },
-	{ date: "2026-12-17", slot: "noon", group: "B", courses: ["Graphic Design"] },
+	{ date: "2026-12-17", slot: "morning", start: "11:20", end: "13:00", group: "A", courses: ["Graphic Design"] },
+	{ date: "2026-12-17", slot: "noon", start: "14:00", end: "16:00", group: "B", courses: ["Graphic Design"] },
 	{ date: "2026-12-18", slot: "morning", group: "A", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-18", slot: "noon", group: "B", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-21", slot: "morning", courses: ["Data Analysis"] },
@@ -52,6 +60,7 @@ export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
 const COURSE_ALIASES: Record<string, Course> = Object.fromEntries([
 	...LEGACY_COURSES.map((c) => [norm(c), "Video & Photo Editing" as Course]),
 	["computerappreciation", "Computer Appreciation" as Course],
+	["graphics design", "Graphic Design" as Course],
 ]);
 
 function norm(value: string) {
@@ -71,8 +80,8 @@ export function entriesForCourse(course: Course) {
 	return EXAM_TIMETABLE.filter((e) => e.courses.includes(course));
 }
 
-export function slotWindow(entry: Pick<TimetableEntry, "date" | "slot">) {
-	const { start, end } = SLOTS[entry.slot];
+export function slotWindow(entry: Pick<TimetableEntry, "date" | "slot" | "start" | "end">) {
+	const { start, end } = entryTimes(entry);
 	return {
 		opensAt: new Date(`${entry.date}T${start}:00${UTC_OFFSET}`),
 		closesAt: new Date(`${entry.date}T${end}:00${UTC_OFFSET}`),

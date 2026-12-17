@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listRegistrations } from "@/lib/registrationStore";
+import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
 import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
 import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import {
@@ -16,9 +16,9 @@ export const dynamic = "force-dynamic";
 // A NIN is verified when the registration's `status` is "verified" ("pending" otherwise).
 const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
 
-// Simple per-IP throttle so the endpoint can't be used to probe the NIN list.
+// Per-IP throttle. Generous, because cyber cafes and campuses put many candidates behind one IP.
 const WINDOW_MS = 10 * 60 * 1000;
-const MAX_ATTEMPTS = 40;
+const MAX_ATTEMPTS = 300;
 const attempts = new Map<string, { count: number; resetAt: number }>();
 
 async function tooMany(ip: string) {
@@ -76,13 +76,18 @@ const to12h = (hhmm: string) => {
 const dayLabel = (iso: string) =>
 	new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
-// Optional batch assignment on the registration ("A", "B" or "Group B").
+// Split courses: course_stream 1 = Group A (morning), 2 = Group B (noon).
 const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined => {
-	const g = String(r.exam_batch ?? "").trim().toUpperCase().replace(/^GROUP\s*/, "");
-	return g === "A" || g === "B" ? g : undefined;
+	const stream = String(r.course_stream ?? "").trim();
+	return stream === "1" ? "A" : stream === "2" ? "B" : undefined;
 };
 
-const last4 = (value: unknown) => String(value ?? "").replace(/\D/g, "").slice(-4);
+// Greeting name: registrations follow NIN-slip order (surname first), so the second name is the
+// given name. A single-name registration uses that name.
+const displayName = (fullName: unknown) => {
+	const parts = String(fullName ?? "").trim().split(/\s+/).filter(Boolean);
+	return parts[1] ?? parts[0] ?? "";
+};
 
 export async function POST(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
@@ -107,7 +112,7 @@ export async function POST(req: Request) {
 	} catch {
 		return NextResponse.json({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
 	}
-	const input = (body ?? {}) as { nin?: unknown; phoneLast4?: unknown; action?: unknown };
+	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
 
 	const nin = String(input.nin ?? "").trim();
 	if (!/^\d{11}$/.test(nin)) {
@@ -143,7 +148,7 @@ export async function POST(req: Request) {
 	}
 
 	try {
-		const { data } = await listRegistrations({ limit: 50, offset: 0, sort: "created_at", filters: { nin } });
+		const data = await findExamCandidates(nin);
 
 		// Only outcomes and the candidate's own exam details are returned, never raw records.
 		if (data.length === 0) {
@@ -181,7 +186,9 @@ export async function POST(req: Request) {
 			});
 		}
 
-		const group = groupOf(candidate);
+		// Groups only apply to courses the timetable splits (Graphic Design, Video & Photo Editing).
+		const isSplitCourse = entriesForCourse(course).some((e) => e.group);
+		const group = isSplitCourse ? groupOf(candidate) : undefined;
 		const now = new Date();
 		const access = getExamAccess(course, { group, now });
 
@@ -194,7 +201,9 @@ export async function POST(req: Request) {
 				);
 			}
 			const exp = Math.floor(slotWindow(access.entry).closesAt.getTime() / 1000);
-			const response = NextResponse.json({ ok: true, code: "entered" });
+			// The open session says which group is writing now (Group A morning, Group B noon).
+			const url = examLinkFor(course, access.entry.group);
+			const response = NextResponse.json({ ok: true, code: "entered", url });
 			response.cookies.set(
 				EXAM_PASS_COOKIE,
 				createExamPass({ rid: String(candidate.id ?? ""), course, exp }),
@@ -217,7 +226,7 @@ export async function POST(req: Request) {
 				return {
 					day: dayLabel(e.date),
 					slot: SLOTS[e.slot].label,
-					time: `${to12h(SLOTS[e.slot].start)} to ${to12h(SLOTS[e.slot].end)}`,
+					time: `${to12h(entryTimes(e).start)} to ${to12h(entryTimes(e).end)}`,
 					group: e.group ?? null,
 					opensAt: opensAt.toISOString(),
 					closesAt: closesAt.toISOString(),
@@ -228,9 +237,15 @@ export async function POST(req: Request) {
 			ok: true,
 			code: "details",
 			serverNow: now.toISOString(),
-			details: { course, group: group ?? null, sessions },
+			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
 		});
 	} catch (error) {
+		if (error instanceof ExamLookupBusyError) {
+			return NextResponse.json(
+				{ ok: false, code: "busy", message: "The exam portal is very busy right now. Please try again in a moment." },
+				{ status: 503, headers: { "Retry-After": "2" } },
+			);
+		}
 		console.error("Pre-admission exam NIN check failed:", error);
 		return NextResponse.json(
 			{ ok: false, code: "unavailable", message: "We couldn't check your NIN right now. Please try again shortly." },
