@@ -36,8 +36,8 @@ export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">
 export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
 	{ date: "2026-12-18", slot: "morning", start: "11:20", end: "13:00", group: "A", courses: ["Graphic Design"] },
 	{ date: "2026-12-18", slot: "noon", start: "14:00", end: "16:00", group: "B", courses: ["Graphic Design"] },
-	{ date: "2026-12-19", slot: "morning", group: "A", courses: ["Video & Photo Editing"] },
-	{ date: "2026-12-19", slot: "noon", group: "B", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "morning", group: "A", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "noon", group: "B", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-22", slot: "morning", courses: ["Data Analysis"] },
 	{ date: "2026-12-22", slot: "noon", courses: ["Computer Appreciation"] },
 	{ date: "2026-12-23", slot: "morning", courses: ["AI Content Creation", "AI Prompt Engineering"] },
