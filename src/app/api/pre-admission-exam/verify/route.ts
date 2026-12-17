@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listRegistrations } from "@/lib/registrationStore";
+import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
 import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
@@ -80,7 +80,7 @@ export async function POST(req: Request) {
 	}
 
 	try {
-		const { data } = await listRegistrations({ limit: 50, offset: 0, sort: "created_at", filters: { nin } });
+		const data = await findExamCandidates(nin);
 
 		// Only outcomes and the candidate's own exam details are returned, never raw records.
 		if (data.length === 0) {
@@ -155,6 +155,12 @@ export async function POST(req: Request) {
 			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
 		});
 	} catch (error) {
+		if (error instanceof ExamLookupBusyError) {
+			return NextResponse.json(
+				{ ok: false, code: "busy", message: "The exam portal is very busy right now. Please try again in a moment." },
+				{ status: 503, headers: { "Retry-After": "2" } },
+			);
+		}
 		console.error("Pre-admission exam NIN check failed:", error);
 		return NextResponse.json(
 			{ ok: false, code: "unavailable", message: "We couldn't check your NIN right now. Please try again shortly." },

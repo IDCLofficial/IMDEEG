@@ -25,6 +25,7 @@ type Result =
 				| "not_open"
 				| "unknown_course"
 				| "unavailable"
+				| "busy"
 				| "rate_limited"
 				| "invalid";
 			message?: string;
@@ -82,7 +83,14 @@ export function ExamNinForm() {
 		let cancelled = false;
 		setNinStatus("checking");
 		setResult(null);
-		call({ nin }).then((r) => {
+		(async () => {
+			// Retry with a short random delay if the portal is busy (many candidates at once).
+			let r: Result = null;
+			for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
+				r = await call({ nin });
+				if (r?.code !== "busy" && r?.code !== "unavailable") break;
+				await new Promise((res) => setTimeout(res, 800 + Math.random() * 2200));
+			}
 			if (cancelled) return;
 			if (r?.code === "details" && r.details) {
 				setDetails(r.details);
@@ -94,7 +102,7 @@ export function ExamNinForm() {
 				setNinStatus("idle");
 				setResult(r);
 			}
-		});
+		})();
 		return () => {
 			cancelled = true;
 		};

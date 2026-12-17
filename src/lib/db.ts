@@ -16,6 +16,11 @@ function createPool() {
 	return new Pool({
 		connectionString,
 		ssl: false,
+		// Pool size is tunable for exam-day bursts; keep it under your database's connection limit.
+		max: Number(process.env.DB_POOL_MAX) || 10,
+		idleTimeoutMillis: 30_000,
+		// Fail fast instead of hanging forever when every connection is busy.
+		connectionTimeoutMillis: 8_000,
 	});
 }
 
