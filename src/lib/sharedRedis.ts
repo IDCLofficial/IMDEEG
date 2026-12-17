@@ -56,7 +56,7 @@ async function getRedisClient() {
 			lazyConnect: true,
 			enableOfflineQueue: false,
 			maxRetriesPerRequest: 1,
-			connectTimeout: 2_000,
+			connectTimeout: 5_000,
 			commandTimeout: 2_000,
 			retryStrategy: (attempt) => Math.min(attempt * 200, 3_000),
 		});
@@ -70,7 +70,7 @@ async function getRedisClient() {
 	const client = globalForRedis.redisClient!;
 	if (client.status === "wait") {
 		globalForRedis.redisConnectPromise ??= new Promise<void>((resolve, reject) => {
-			const timeout = setTimeout(() => reject(new Error("Timed out connecting to shared Redis.")), 2_000);
+			const timeout = setTimeout(() => reject(new Error("Timed out connecting to shared Redis.")), 5_000);
 			client.connect().then(
 				() => {
 					clearTimeout(timeout);

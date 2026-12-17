@@ -1,8 +1,14 @@
 import { getDb } from "@/lib/db";
+import { EXAM_NIN_ACTIVE_KEY, examNinKey } from "@/lib/redisRegistrationSync";
 import { isCsvSource, listRegistrations } from "@/lib/registrationStore";
+import { getSharedRedisValue, isSharedRedisConfigured } from "@/lib/sharedRedis";
 
 /**
  * Fast NIN lookup for the exam gate, built for bursts of tens of thousands of candidates.
+ *  - A Redis mirror of the registrations table (kept fresh by the cron sync job) is tried
+ *    first, so a burst of distinct NINs barely touches Postgres at all. A Redis miss falls
+ *    through to the database rather than being treated as "not registered" — the mirror
+ *    only ever short-circuits on a hit, never on an absence.
  *  - One narrow indexed query per NIN. `nin` is CHAR(11), so the parameter is cast to char(11)
  *    (casting the column would defeat its unique index and force a full table scan).
  *  - Short result cache, and identical concurrent lookups share one query.
@@ -36,7 +42,32 @@ function remember(nin: string, rows: ExamCandidateRow[]) {
 	cache.set(nin, { at: Date.now(), ttl: ttlFor(rows), rows });
 }
 
+async function queryRedisMirror(nin: string): Promise<ExamCandidateRow[] | null> {
+	if (!isSharedRedisConfigured()) return null;
+	try {
+		const snapshotId = await getSharedRedisValue(EXAM_NIN_ACTIVE_KEY);
+		if (typeof snapshotId !== "string" || !snapshotId) return null;
+		const raw = await getSharedRedisValue(examNinKey(snapshotId, nin));
+		if (typeof raw !== "string") return null;
+		const parsed = JSON.parse(raw) as Record<string, unknown>;
+		return [{
+			id: String(parsed.id ?? ""),
+			full_name: String(parsed.full_name ?? ""),
+			status: String(parsed.status ?? ""),
+			selected_course: String(parsed.selected_course ?? ""),
+			course_stream: String(parsed.course_stream ?? ""),
+		}];
+	} catch (error) {
+		console.error("Exam-NIN Redis mirror lookup failed; falling back to the database:", error);
+		return null;
+	}
+}
+
 async function query(nin: string): Promise<ExamCandidateRow[]> {
+	if (!isCsvSource()) {
+		const mirrored = await queryRedisMirror(nin);
+		if (mirrored) return mirrored;
+	}
 	if (isCsvSource()) {
 		const { data } = await listRegistrations({ limit: 50, offset: 0, sort: "created_at", filters: { nin } });
 		return data.map((r: Record<string, unknown>) => ({
