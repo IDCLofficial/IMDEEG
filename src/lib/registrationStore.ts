@@ -1,6 +1,6 @@
 import { splitCourseCountLabel } from "./courseStreams";
 import { CsvError, withCsvMutation } from "./csv";
-import { getDb } from "./db";
+import { DatabaseQueueFullError, getDb } from "./db";
 import {
 	apiRowToDbParams,
 	dbRowToApiRow,
@@ -514,7 +514,9 @@ async function dbLookup(email?: string | null, phone?: string | null) {
 async function dbLookupByNin(nin: string) {
 	const db = getDb();
 	const result = await db.query(
-		`SELECT * FROM registrations
+		`SELECT id, nin, full_name, email, phone_number, selected_course,
+		        selected_center, course_stream, class_group, status, created_at
+		 FROM registrations
 		 WHERE regexp_replace(nin, '[^0-9]', '', 'g') = $1
 		 LIMIT 1`,
 		[normalizeNin(nin)],
@@ -805,6 +807,9 @@ export async function getBroadcastFirstAny() {
 }
 
 export function registrationStoreErrorToResponse(err: unknown) {
+	if (err instanceof DatabaseQueueFullError) {
+		return { status: 503, body: { ok: false, code: "overloaded", message: "The service is busy. Please try again shortly." } };
+	}
 	if (err instanceof RegistrationStoreError) {
 		return { status: err.status, body: err.errors ? { ok: false, errors: err.errors } : { ok: false, message: err.message } };
 	}

@@ -155,12 +155,11 @@ async function main() {
 		throw new Error(`No registration rows found in ${source}.`);
 	}
 
-	// Preserve the existing database environment configuration.
-	const connectionString = process.env.NEXT_PUBLIC_SUPABASE_URL;
+	const connectionString = process.env.DATABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 
 	if (!connectionString) {
 		throw new Error(
-			"NEXT_PUBLIC_SUPABASE_URL is not set in the environment.",
+			"DATABASE_URL is not set in the environment.",
 		);
 	}
 
@@ -179,10 +178,10 @@ async function main() {
 		);
 	}
 
-	// Preserve the existing pool configuration.
 	const pool = new Pool({
 		connectionString,
 		ssl: false,
+		max: 1,
 		connectionTimeoutMillis: 10000,
 	});
 

@@ -299,16 +299,57 @@ function SearchSelect(props: {
 	);
 }
 
+function toSnakeRegistration(values: Values) {
+	return {
+		full_name: values.fullName,
+		phone_number: values.phoneNumber,
+		email: values.email,
+		gender: values.gender,
+		age_bracket: values.ageBracket,
+		marital_status: values.maritalStatus || null,
+		state_of_origin: values.stateOfOrigin || null,
+		nin: values.nin,
+		local_government: values.localGovernment,
+		town: values.town,
+		ward: values.ward,
+		polling_unit: values.pollingUnit,
+		residential_address: values.residentialAddress || null,
+		selected_course: values.selectedCourse,
+		selected_center: values.selectedCenter,
+		time_frame: TIME_FRAME,
+		has_disability: values.hasDisability,
+		disability_type: values.disabilityType || null,
+		bank_name: values.bankName || null,
+		account_number: values.accountNumber || null,
+		highest_qualification: values.highestQualification || null,
+		course_of_study: values.courseOfStudy || null,
+		institution: values.institution || null,
+		digital_skills: values.digitalSkills || null,
+		nok_name: values.nokName || null,
+		nok_phone: values.nokPhone || null,
+		nok_nin: values.nokNin || null,
+		nok_relationship: values.nokRelationship || null,
+		completed_registration: "true",
+	};
+}
+
 export function RegistrationForm({
 	mode = "create",
 	registrationId,
 	initialValues,
+	submission = "public",
+	onSuccess,
+	onCancel,
 }: {
 	mode?: "create" | "edit";
 	registrationId?: string;
 	initialValues?: Partial<RegistrationFormValues>;
+	submission?: "public" | "adminCsv";
+	onSuccess?: (result: { id?: string; reference?: string; editUrl?: string }) => void;
+	onCancel?: () => void;
 } = {}) {
 	const isEdit = mode === "edit";
+	const isAdminCsv = submission === "adminCsv";
 	const [step, setStep] = useState(0);
 	const [values, setValues] = useState<Values>(() => {
 		const next: Values = { ...INITIAL };
@@ -685,7 +726,7 @@ export function RegistrationForm({
 
 		const all = validate(values, undefined, {
 			allowLegacyCourses: isEdit,
-			skipBlockedNin: isEdit,
+			skipBlockedNin: isEdit || isAdminCsv,
 		});
 		if (Object.keys(all).length) {
 			setErrors(all);
@@ -697,7 +738,7 @@ export function RegistrationForm({
 		setSubmitting(true);
 		setFormError("");
 		try {
-			if (!isEdit) {
+			if (!isEdit && !isAdminCsv) {
 				const eligibilityRes = await fetch("/api/cohort-eligibility", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
@@ -717,20 +758,30 @@ export function RegistrationForm({
 				}
 			}
 
-			const endpoint =
-				isEdit && registrationId
+			const endpoint = isAdminCsv
+				? isEdit && registrationId
+					? `/api/registrations/csv/${encodeURIComponent(registrationId)}`
+					: "/api/registrations/csv"
+				: isEdit && registrationId
 					? `/api/registration/${encodeURIComponent(registrationId)}`
 					: "/api/register";
 
 			const res = await fetch(endpoint, {
 				method: isEdit ? "PATCH" : "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(values),
+				body: JSON.stringify(isAdminCsv ? toSnakeRegistration(values) : values),
 			});
 			const data = await res.json();
 			if (res.ok && data.ok) {
-				setReference(data.reference ?? "");
-				setEditUrl(typeof data.editUrl === "string" ? data.editUrl : "");
+				const nextReference = typeof data.reference === "string" && data.reference
+					? data.reference
+					: typeof data?.data?.id === "string"
+						? `SKILLUP-${data.data.id.slice(0, 8).toUpperCase()}`
+						: "";
+				const nextEditUrl = typeof data.editUrl === "string" ? data.editUrl : "";
+				setReference(nextReference);
+				setEditUrl(nextEditUrl);
+				onSuccess?.({ id: typeof data?.data?.id === "string" ? data.data.id : undefined, reference: nextReference, editUrl: nextEditUrl });
 				return;
 			}
 			if (data.errors) {
@@ -807,7 +858,11 @@ export function RegistrationForm({
 						)}
 					</div>
 				)}
-				{isEdit ? (
+				{isAdminCsv && onCancel ? (
+					<button className='btn btn-ghost' type='button' onClick={onCancel}>
+						Close
+					</button>
+				) : isEdit ? (
 					<Link className='btn btn-ghost' href='/skill-up'>
 						Back to registration home
 					</Link>

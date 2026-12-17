@@ -5,7 +5,7 @@ import pg from "pg";
 
 const { Client } = pg;
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const url = process.env.DATABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 
 if (!url) {
 	console.error("DATABASE_URL is not set. Add it to .env.local first.");
@@ -22,6 +22,7 @@ try {
 
 	const files = [
 		new URL("../db/schema.sql", import.meta.url),
+		new URL("../db/migrations/add-nin-normalized-lookup-index.sql", import.meta.url),
 		new URL("../db/migrations/drop-imssbn-constraint.sql", import.meta.url),
 		new URL("../db/migrations/add-graphic-design-streams.sql", import.meta.url),
 		new URL("../db/migrations/add-video-photo-editing-streams.sql", import.meta.url),

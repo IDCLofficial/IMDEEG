@@ -89,9 +89,54 @@ pm2 startup
 ### Registration storage
 
 `REGISTRATIONS_DATA_SOURCE=db` selects PostgreSQL; `REGISTRATIONS_DATA_SOURCE=csv`
-selects CSV storage. The current runtime and migration script read the PostgreSQL
-connection string from `NEXT_PUBLIC_SUPABASE_URL`; despite the variable name, keep
-it server-side and never expose its value to browser code.
+selects CSV storage. Set the PostgreSQL connection string in the server-only
+`DATABASE_URL` variable. `NEXT_PUBLIC_SUPABASE_URL` remains a compatibility
+fallback for existing deployments; despite its name, never expose its value to
+browser code.
+
+The application pool defaults to five connections per Node.js process. Set
+`DATABASE_POOL_MAX` to an integer from 1 to 20 to tune it; calculate the total
+potential connections as this value multiplied by the number of app processes
+and instances. Prefer the provider-supported pooled connection string when
+available, and keep the aggregate below the provider's limit with headroom for
+migrations and administration. The in-process wait queue defaults to at most
+2,000 waiting database operations (`DATABASE_QUEUE_MAX`, range 0–10,000), in
+addition to active pool connections. Queue capacity is per process; calculate
+the total across all app processes. Waiters time out after five seconds and
+over-capacity requests receive HTTP 503 rather than opening more connections.
+This is a buffering limit, not a throughput guarantee. During a connection
+incident, pause seed/import/export jobs and inspect provider connection counts
+and slow-query metrics before restarting jobs or retrying requests.
+The migration creates a concurrent expression index for normalized NIN lookups
+on its first run; run `npm run db:migrate` during a lower-traffic window and
+verify index completion in the provider before targeting high lookup rates.
+
+The NIN status endpoint needs no cache service: it uses a bounded in-process
+cache (up to 1,000 minimal status entries, kept for up to five minutes and fresh
+for 30 seconds). It marks an outage fallback with `stale: true` and cached
+responses intentionally omit registration details. If no recent cached result
+exists, it returns HTTP 503; it never treats a database error as verification.
+Exam-pass issuance always checks the database directly.
+
+For multi-instance status caching and exam verification rate-limit coordination,
+configure `REDIS_URL` with a managed private Redis URL (prefer the `rediss://`
+TLS scheme); the application reuses one connection per process. For
+lower-throughput or quota-limited deployments, `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` are also supported. At 1,000 Redis operations/second,
+select a provider plan that explicitly supports that throughput and validate it
+with a load test. One API
+request may perform multiple Redis commands, so size for command volume rather
+than request volume; do not assume a free tier will meet a 1,000 requests/second
+target. Without shared Redis, cache entries
+and exam throttles are per process and reset on restart. When shared Redis is
+configured, exam verification fails closed with HTTP 503 if Redis is
+unavailable.
+
+Bulk seed/import/export commands are operational jobs, not request handlers.
+Run at most one at a time during database pressure and prefer dry runs first.
+The application does not currently provide a durable background job queue, so
+do not launch bulk work concurrently across app instances or repeatedly retry
+failed jobs.
 
 To seed registrations directly from the configured private R2 CSV object:
 
@@ -118,7 +163,8 @@ npm run db:seed-r2 -- --file data/registrations_seed.csv --apply
 The first command validates and runs a rolled-back dry run; use `--apply` only
 after reviewing the result. The path is relative to the repository root.
 
-The seed command reads the connection string from `NEXT_PUBLIC_SUPABASE_URL`.
+The seed command reads the connection string from `DATABASE_URL` (falling back
+to `NEXT_PUBLIC_SUPABASE_URL`).
 `DATABASE_SSL=false` disables TLS for the seed command; use that only over a
 trusted private network, never over a public connection. The database schema has
 required fields and unique constraints, so missing required values or duplicate
