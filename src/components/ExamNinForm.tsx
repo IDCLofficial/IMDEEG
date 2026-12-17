@@ -64,7 +64,6 @@ export function ExamNinForm() {
 	const [now, setNow] = useState(() => Date.now());
 	const [entered, setEntered] = useState(false);
 	const [examUrl, setExamUrl] = useState<string | null>(null);
-	const [ninStatus, setNinStatus] = useState<"idle" | "checking" | "verified">("idle");
 	const [nin, setNin] = useState("");
 	const [touched, setTouched] = useState(false);
 	const [loading, setLoading] = useState(false);
@@ -75,39 +74,6 @@ export function ExamNinForm() {
 		const t = setInterval(() => setNow(Date.now()), 1000);
 		return () => clearInterval(t);
 	}, [step]);
-
-	// Check the NIN automatically as soon as all 11 digits are typed.
-	useEffect(() => {
-		setNinStatus("idle");
-		if (step !== 1 || nin.length !== NIN_LENGTH) return;
-		let cancelled = false;
-		setNinStatus("checking");
-		setResult(null);
-		(async () => {
-			// Retry with a short random delay if the portal is busy (many candidates at once).
-			let r: Result = null;
-			for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
-				r = await call({ nin });
-				if (r?.code !== "busy" && r?.code !== "unavailable") break;
-				await new Promise((res) => setTimeout(res, 800 + Math.random() * 2200));
-			}
-			if (cancelled) return;
-			if (r?.code === "details" && r.details) {
-				setDetails(r.details);
-				setSkew(r.serverNow ? new Date(r.serverNow).getTime() - Date.now() : 0);
-				setNow(Date.now());
-				setEntered(false);
-				setNinStatus("verified");
-			} else {
-				setNinStatus("idle");
-				setResult(r);
-			}
-		})();
-		return () => {
-			cancelled = true;
-		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [nin, step]);
 
 	const ninError = !touched
 		? ""
@@ -136,12 +102,33 @@ export function ExamNinForm() {
 		}
 	};
 
-	const submitNin = (e: React.FormEvent<HTMLFormElement>) => {
+	// The NIN is checked only when the candidate clicks the button.
+	const submitNin = async (e: React.FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
-		if (ninStatus !== "verified") return;
-		setTouched(false);
+		setTouched(true);
+		if (nin.length !== NIN_LENGTH || loading) return;
+
+		setLoading(true);
 		setResult(null);
-		setStep(2);
+		// Retry with a short random delay if the portal is busy (many candidates at once).
+		let r: Result = null;
+		for (let attempt = 0; attempt < 5; attempt++) {
+			r = await call({ nin });
+			if (r?.code !== "busy" && r?.code !== "unavailable") break;
+			await new Promise((res) => setTimeout(res, 800 + Math.random() * 2200));
+		}
+		setLoading(false);
+
+		if (r?.code === "details" && r.details) {
+			setDetails(r.details);
+			setSkew(r.serverNow ? new Date(r.serverNow).getTime() - Date.now() : 0);
+			setNow(Date.now());
+			setEntered(false);
+			setTouched(false);
+			setStep(2);
+		} else {
+			setResult(r);
+		}
 	};
 
 	const enterExam = async () => {
@@ -353,32 +340,14 @@ export function ExamNinForm() {
 				</div>
 			</div>
 
-			{ninStatus === "checking" && (
-				<p role="status" className="text-sm text-gray-600">
-					Checking your NIN…
-				</p>
-			)}
-
-			{ninStatus === "verified" && (
-				<div
-					role="status"
-					className="rounded-lg border border-primary-green/40 bg-primary-green/10 p-4 text-sm text-gray-800"
-				>
-					<p className="font-bold text-primary-green">NIN verified</p>
-					<p className="mt-1">
-						Your NIN is on the SkillUp Imo Cohort 5 list and is verified. Click Continue.
-					</p>
-				</div>
-			)}
-
 			{resultBox}
 
 			<button
 				type="submit"
-				disabled={ninStatus !== "verified"}
+				disabled={nin.length !== NIN_LENGTH || loading}
 				className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
 			>
-				Continue
+				{loading ? "Checking your NIN…" : "Continue"}
 			</button>
 		</form>
 	);
