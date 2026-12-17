@@ -6,8 +6,6 @@ import { isCsvSource, listRegistrations } from "@/lib/registrationStore";
  *  - One narrow indexed query per NIN. `nin` is CHAR(11), so the parameter is cast to char(11)
  *    (casting the column would defeat its unique index and force a full table scan).
  *  - Short result cache, and identical concurrent lookups share one query.
- *  - A cap on queries in flight: past it, callers get ExamLookupBusyError and the client retries,
- *    so a spike queues cheaply instead of exhausting the database.
  */
 
 export type ExamCandidateRow = {
@@ -18,8 +16,6 @@ export type ExamCandidateRow = {
 	course_stream: string;
 };
 
-export class ExamLookupBusyError extends Error {}
-
 // Verified candidates are cached longer, so Enter Exam is served from memory even when the
 // database is busy. Anyone not (yet) verified is re-checked quickly so new verifications show up.
 const CACHE_TTL_MS = 20_000;
@@ -27,11 +23,9 @@ const VERIFIED_TTL_MS = 10 * 60_000;
 const ttlFor = (rows: ExamCandidateRow[]) =>
 	rows.some((r) => r.status.trim().toLowerCase() === "verified") ? VERIFIED_TTL_MS : CACHE_TTL_MS;
 const CACHE_MAX = 30_000;
-const MAX_QUERIES_IN_FLIGHT = Number(process.env.EXAM_LOOKUP_MAX_INFLIGHT) || 300;
 
 const cache = new Map<string, { at: number; ttl: number; rows: ExamCandidateRow[] }>();
 const inflight = new Map<string, Promise<ExamCandidateRow[]>>();
-let active = 0;
 
 function remember(nin: string, rows: ExamCandidateRow[]) {
 	if (cache.size >= CACHE_MAX) {
@@ -74,16 +68,12 @@ export async function findExamCandidates(nin: string): Promise<ExamCandidateRow[
 	const pending = inflight.get(nin);
 	if (pending) return pending;
 
-	if (active >= MAX_QUERIES_IN_FLIGHT) throw new ExamLookupBusyError("busy");
-
-	active++;
 	const p = query(nin)
 		.then((rows) => {
 			remember(nin, rows);
 			return rows;
 		})
 		.finally(() => {
-			active--;
 			inflight.delete(nin);
 		});
 	inflight.set(nin, p);

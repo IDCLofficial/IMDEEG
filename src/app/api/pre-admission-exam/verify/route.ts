@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
+import { findExamCandidates } from "@/lib/examLookup";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 
@@ -140,12 +140,6 @@ export async function POST(req: Request) {
 			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
 		});
 	} catch (error) {
-		if (error instanceof ExamLookupBusyError) {
-			return NextResponse.json(
-				{ ok: false, code: "busy", message: "The exam portal is very busy right now. Please try again in a moment." },
-				{ status: 503, headers: { "Retry-After": "2" } },
-			);
-		}
 		console.error("Pre-admission exam NIN check failed:", error);
 		return NextResponse.json(
 			{ ok: false, code: "unavailable", message: "We couldn't check your NIN right now. Please try again shortly." },
