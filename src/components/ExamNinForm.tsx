@@ -17,7 +17,7 @@ type Details = { name: string; course: string; group: "A" | "B" | null; sessions
 
 type Result =
 	| null
-	| { code: "nin_found" | "details" | "entered"; message?: string; details?: Details; serverNow?: string }
+	| { code: "nin_found" | "details" | "entered"; message?: string; details?: Details; serverNow?: string; url?: string | null }
 	| {
 			code:
 				| "not_registered"
@@ -62,6 +62,7 @@ export function ExamNinForm() {
 	const [skew, setSkew] = useState(0);
 	const [now, setNow] = useState(() => Date.now());
 	const [entered, setEntered] = useState(false);
+	const [examUrl, setExamUrl] = useState<string | null>(null);
 	const [ninStatus, setNinStatus] = useState<"idle" | "checking" | "verified">("idle");
 	const [nin, setNin] = useState("");
 	const [touched, setTouched] = useState(false);
@@ -120,6 +121,7 @@ export function ExamNinForm() {
 				message: data.message,
 				details: data.details,
 				serverNow: data.serverNow,
+				url: data.url,
 			};
 		} catch {
 			return { code: "unavailable", message: "Unable to connect. Check your network and try again." };
@@ -140,7 +142,13 @@ export function ExamNinForm() {
 		setResult(null);
 		const r = await call({ nin, action: "enter" });
 		setLoading(false);
-		if (r?.code === "entered") setEntered(true);
+		if (r?.code === "entered") {
+			setEntered(true);
+			if (r.url) {
+				setExamUrl(r.url);
+				window.location.assign(r.url);
+			}
+		}
 		else setResult(r);
 	};
 
@@ -261,7 +269,17 @@ export function ExamNinForm() {
 
 				{entered && (
 					<p role="status" className="rounded-lg border border-primary-green/40 bg-primary-green/10 p-4 text-sm text-gray-800">
-						You have been cleared to enter. The exam room is not available on this page yet.
+						{examUrl ? (
+							<>
+								Taking you to your exam… If nothing happens,{" "}
+								<a href={examUrl} className="font-semibold text-primary-green underline">
+									click here to open it
+								</a>
+								.
+							</>
+						) : (
+							"You are cleared to enter, but your exam link is not available yet. Please contact the SkillUp Imo support team."
+						)}
 					</p>
 				)}
 				{resultBox}

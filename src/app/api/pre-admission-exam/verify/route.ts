@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { listRegistrations } from "@/lib/registrationStore";
 import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
+import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 
 export const runtime = "nodejs";
@@ -115,7 +116,9 @@ export async function POST(req: Request) {
 				);
 			}
 			const exp = Math.floor(slotWindow(access.entry).closesAt.getTime() / 1000);
-			const response = NextResponse.json({ ok: true, code: "entered" });
+			// The open session says which group is writing now (Group A morning, Group B noon).
+			const url = examLinkFor(course, access.entry.group);
+			const response = NextResponse.json({ ok: true, code: "entered", url });
 			response.cookies.set(
 				EXAM_PASS_COOKIE,
 				createExamPass({ rid: String(candidate.id ?? ""), course, exp }),
