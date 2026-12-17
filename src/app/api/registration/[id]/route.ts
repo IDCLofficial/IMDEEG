@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import { registrationSchema } from "@/lib/validation";
 import { isBlockedNin } from "@/lib/blockedNins";
 import {
@@ -77,6 +78,9 @@ function mapRegistration(row: Record<string, unknown>) {
 }
 
 export async function GET(_req: Request, context: RouteContext) {
+	const rateLimitResponse = await checkApiGetRateLimit(_req);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	try {
 		const { id } = await context.params;
 		if (!isValidRegistrationId(id)) {

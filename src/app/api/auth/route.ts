@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import {
 	ADMIN_SESSION_COOKIE,
 	adminSessionValue,
@@ -6,6 +7,9 @@ import {
 } from "@/lib/adminSession";
 
 export async function GET(request: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(request);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	return NextResponse.json({ ok: true, authenticated: isAdminAuthenticated(request) });
 }
 

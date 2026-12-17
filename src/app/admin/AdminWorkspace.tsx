@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { RegistrationForm, type RegistrationFormValues } from "@/components/RegistrationForm";
 
 type Registration = Record<string, string>;
 type ApiResult = {
@@ -21,93 +22,42 @@ type CourseCount = {
 
 const PAGE_SIZE = 50;
 
-const fieldGroups = [
-	{
-		title: "Personal information",
-		fields: [
-			"full_name",
-			"phone_number",
-			"email",
-			"gender",
-			"age_bracket",
-			"marital_status",
-			"state_of_origin",
-			"nin",
-			"imssbn",
-		],
-	},
-	{
-		title: "Address",
-		fields: [
-			"local_government",
-			"town",
-			"ward",
-			"polling_unit",
-			"residential_address",
-		],
-	},
-	{
-		title: "Programme",
-		fields: [
-			"selected_course",
-			"course_stream",
-			"class_group",
-			"selected_center",
-			"time_frame",
-			"has_disability",
-			"disability_type",
-		],
-	},
-	{
-		title: "Education and banking",
-		fields: [
-			"bank_name",
-			"account_number",
-			"highest_qualification",
-			"course_of_study",
-			"institution",
-			"digital_skills",
-		],
-	},
-	{
-		title: "Next of kin",
-		fields: ["nok_name", "nok_phone", "nok_nin", "nok_relationship"],
-	},
-	{
-		title: "Registration status",
-		fields: [
-			"status",
-			"is_active",
-			"email_confirmed",
-			"completed_registration",
-			"cohort5_next_steps_email_sent_at",
-		],
-	},
-] as const;
-
-const booleanFields = new Set([
-	"has_disability",
-	"is_active",
-	"email_confirmed",
-	"completed_registration",
-]);
-
-const selectFields: Record<string, { value: string; label: string }[]> = {
-	course_stream: [
-		{ value: "", label: "Not set" },
-		{ value: "1", label: "Stream 1" },
-		{ value: "2", label: "Stream 2" },
-	],
-	class_group: [
-		{ value: "", label: "Not set" },
-		{ value: "A", label: "Group A" },
-		{ value: "B", label: "Group B" },
-		{ value: "C", label: "Group C" },
-	],
+const createInitial: Partial<RegistrationFormValues> = {
+	stateOfOrigin: "Imo",
+	hasDisability: "No",
 };
 
-function labelFor(field: string) {
-	return field.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+function toFormValues(record: Registration): Partial<RegistrationFormValues> {
+	return {
+		fullName: record.full_name ?? "",
+		phoneNumber: record.phone_number ?? "",
+		email: record.email ?? "",
+		gender: record.gender ?? "",
+		ageBracket: record.age_bracket ?? "",
+		maritalStatus: record.marital_status ?? "",
+		stateOfOrigin: record.state_of_origin ?? "Imo",
+		nin: record.nin ?? "",
+		localGovernment: record.local_government ?? "",
+		town: record.town ?? "",
+		ward: record.ward ?? "",
+		pollingUnit: record.polling_unit ?? "",
+		residentialAddress: record.residential_address ?? "",
+		selectedCenter: record.selected_center ?? "",
+		selectedCourse: record.selected_course ?? "",
+		hasDisability: record.has_disability === "true" || record.has_disability === "Yes" ? "Yes" : record.has_disability === "false" || record.has_disability === "No" ? "No" : "",
+		disabilityType: record.disability_type ?? "",
+		highestQualification: record.highest_qualification ?? "",
+		courseOfStudy: record.course_of_study ?? "",
+		institution: record.institution ?? "",
+		digitalSkills: record.digital_skills ?? "",
+		bankName: record.bank_name ?? "",
+		accountNumber: record.account_number ?? "",
+		bankNameChoice: record.bank_name ?? "",
+		nokName: record.nok_name ?? "",
+		nokPhone: record.nok_phone ?? "",
+		nokNin: record.nok_nin ?? "",
+		nokRelationship: record.nok_relationship ?? "",
+	};
 }
 
 async function readJson(response: Response) {
@@ -116,10 +66,6 @@ async function readJson(response: Response) {
 		throw new Error(result.message || "The request could not be completed.");
 	}
 	return result;
-}
-
-function emptyForm() {
-	return Object.fromEntries(fieldGroups.flatMap((group) => group.fields).map((field) => [field, ""])) as Registration;
 }
 
 export default function AdminWorkspace() {
@@ -141,8 +87,7 @@ export default function AdminWorkspace() {
 	const [notice, setNotice] = useState("");
 	const [formOpen, setFormOpen] = useState(false);
 	const [editingId, setEditingId] = useState("");
-	const [formValues, setFormValues] = useState<Registration>(emptyForm);
-	const [saving, setSaving] = useState(false);
+	const [formInitialValues, setFormInitialValues] = useState<Partial<RegistrationFormValues>>(createInitial);
 	const [csvFile, setCsvFile] = useState<File | null>(null);
 	const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
 	const [importing, setImporting] = useState(false);
@@ -269,58 +214,29 @@ export default function AdminWorkspace() {
 	};
 
 	const openCreateForm = () => {
-		const initial = emptyForm();
-		initial.status = "pending";
-		initial.is_active = "true";
-		initial.email_confirmed = "false";
-		initial.completed_registration = "false";
-		initial.has_disability = "false";
 		setEditingId("");
-		setFormValues(initial);
+		setFormInitialValues(createInitial);
 		setFormOpen(true);
 		setError("");
+		setNotice("");
 	};
 
 	const openEditForm = (record: Registration) => {
 		setEditingId(record.id);
-		setFormValues(
-			Object.fromEntries(
-				fieldGroups.flatMap((group) => group.fields).map((field) => [field, record[field] ?? ""]),
-			) as Registration,
-		);
+		setFormInitialValues(toFormValues(record));
 		setFormOpen(true);
 		setError("");
+		setNotice("");
 	};
 
-	const saveRecord = async (event: React.FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		setSaving(true);
-		setError("");
-		setNotice("");
+	const handleFormSuccess = async () => {
 		const isEditing = Boolean(editingId);
-		try {
-			const response = await fetch(
-				isEditing
-					? `/api/registrations/csv/${encodeURIComponent(editingId)}`
-					: "/api/registrations/csv",
-				{
-					method: isEditing ? "PATCH" : "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify(formValues),
-				},
-			);
-			await readJson(response);
-			setFormOpen(false);
-			setNotice(isEditing ? "Registration updated." : "Registration created.");
-			await Promise.all([
-				loadRecords(offset, searchTerm, activeCourseFilter.course, activeCourseFilter.stream),
-				loadCourseCounts(),
-			]);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : "Unable to save registration.");
-		} finally {
-			setSaving(false);
-		}
+		setFormOpen(false);
+		setNotice(isEditing ? "Registration updated." : "Registration created.");
+		await Promise.all([
+			loadRecords(offset, searchTerm, activeCourseFilter.course, activeCourseFilter.stream),
+			loadCourseCounts(),
+		]);
 	};
 
 	const deleteRecord = async (record: Registration) => {
@@ -586,58 +502,17 @@ export default function AdminWorkspace() {
 							Close
 						</button>
 					</div>
-					<form onSubmit={saveRecord} className="space-y-5">
-						{fieldGroups.map((group) => (
-							<fieldset key={group.title} className="rounded-lg border border-slate-200 p-4">
-								<legend className="px-2 font-semibold">{group.title}</legend>
-								<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-									{group.fields.map((field) => (
-										<label key={field} className="block text-sm font-medium text-slate-700">
-											{labelFor(field)}
-											{booleanFields.has(field) ? (
-												<select
-													value={formValues[field] ?? ""}
-													onChange={(event) => setFormValues({ ...formValues, [field]: event.target.value })}
-													className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"
-												>
-													<option value="">Not set</option>
-													<option value="true">Yes</option>
-													<option value="false">No</option>
-												</select>
-											) : selectFields[field] ? (
-												<select
-													value={formValues[field] ?? ""}
-													onChange={(event) => setFormValues({ ...formValues, [field]: event.target.value })}
-													className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"
-												>
-													{selectFields[field].map((option) => (
-														<option key={option.value || "none"} value={option.value}>
-															{option.label}
-														</option>
-													))}
-												</select>
-											) : (
-												<input
-													type="text"
-													value={formValues[field] ?? ""}
-													onChange={(event) => setFormValues({ ...formValues, [field]: event.target.value })}
-													className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"
-												/>
-											)}
-										</label>
-									))}
-								</div>
-							</fieldset>
-						))}
-						<div className="flex flex-wrap gap-2">
-							<button disabled={saving} className="rounded-md bg-emerald-700 px-5 py-2 font-semibold text-white disabled:opacity-50">
-								{saving ? "Saving…" : editingId ? "Save changes" : "Create registration"}
-							</button>
-							<button type="button" onClick={() => setFormOpen(false)} className="rounded-md border px-5 py-2">
-								Cancel
-							</button>
-						</div>
-					</form>
+					<div className="admin-registration-form">
+						<RegistrationForm
+							key={editingId || "new"}
+							mode={editingId ? "edit" : "create"}
+							registrationId={editingId || undefined}
+							initialValues={formInitialValues}
+							submission="adminCsv"
+							onSuccess={() => void handleFormSuccess()}
+							onCancel={() => setFormOpen(false)}
+						/>
+					</div>
 				</section>
 			)}
 

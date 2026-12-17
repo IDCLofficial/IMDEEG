@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
-import { findExamCandidates } from "@/lib/examLookup";
-import { examLinkFor } from "@/lib/examLinks";
-import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import { ExamLookupBusyError, findExamCandidates } from "@/lib/examLookup";
+import { EXAM_PASS_COOKIE, createExamPass } from "@/lib/examPass";
+import { SLOTS, entriesForCourse, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import {
+	deleteSharedKey,
+	getSharedCounter,
+	hashRateLimitKey,
+	incrementSharedCounter,
+	isSharedRedisConfigured,
+} from "@/lib/sharedRedis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,15 +21,12 @@ const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 300;
 const attempts = new Map<string, { count: number; resetAt: number }>();
 
-// Drop expired entries so these in-memory maps cannot grow without bound.
-function prune(map: Map<string, { count: number; resetAt: number }>) {
-	if (map.size < 5000) return;
-	const now = Date.now();
-	for (const [k, v] of map) if (v.resetAt < now) map.delete(k);
-}
+async function tooMany(ip: string) {
+	if (isSharedRedisConfigured()) {
+		const count = await incrementSharedCounter(hashRateLimitKey("exam-attempts:v1", ip), WINDOW_MS);
+		return count > MAX_ATTEMPTS;
+	}
 
-function tooMany(ip: string) {
-	prune(attempts);
 	const now = Date.now();
 	const entry = attempts.get(ip);
 	if (!entry || entry.resetAt < now) {
@@ -31,6 +35,38 @@ function tooMany(ip: string) {
 	}
 	entry.count += 1;
 	return entry.count > MAX_ATTEMPTS;
+}
+
+// Per-NIN lockout: the phone check is only 4 digits, so wrong guesses are limited.
+const NIN_MAX_FAILS = 5;
+const NIN_LOCK_MS = 15 * 60 * 1000;
+const ninFails = new Map<string, { count: number; resetAt: number }>();
+
+async function isLocked(nin: string) {
+	if (isSharedRedisConfigured()) {
+		return (await getSharedCounter(hashRateLimitKey("exam-nin-failures:v1", nin))) >= NIN_MAX_FAILS;
+	}
+	const e = ninFails.get(nin);
+	return !!e && e.resetAt > Date.now() && e.count >= NIN_MAX_FAILS;
+}
+
+async function recordFail(nin: string) {
+	if (isSharedRedisConfigured()) {
+		await incrementSharedCounter(hashRateLimitKey("exam-nin-failures:v1", nin), NIN_LOCK_MS);
+		return;
+	}
+	const now = Date.now();
+	const e = ninFails.get(nin);
+	if (!e || e.resetAt < now) ninFails.set(nin, { count: 1, resetAt: now + NIN_LOCK_MS });
+	else e.count += 1;
+}
+
+async function clearFails(nin: string) {
+	if (isSharedRedisConfigured()) {
+		await deleteSharedKey(hashRateLimitKey("exam-nin-failures:v1", nin));
+		return;
+	}
+	ninFails.delete(nin);
 }
 
 const to12h = (hhmm: string) => {
@@ -55,10 +91,18 @@ const displayName = (fullName: unknown) => {
 
 export async function POST(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-	if (tooMany(ip)) {
+	try {
+		if (await tooMany(ip)) {
+			return NextResponse.json(
+				{ ok: false, code: "rate_limited", message: "Too many attempts. Please wait a few minutes and try again." },
+				{ status: 429 },
+			);
+		}
+	} catch (error) {
+		console.error("Pre-admission exam rate limit check failed:", error);
 		return NextResponse.json(
-			{ ok: false, code: "rate_limited", message: "Too many attempts. Please wait a few minutes and try again." },
-			{ status: 429 },
+			{ ok: false, code: "unavailable", message: "Verification is temporarily unavailable. Please try again shortly." },
+			{ status: 503 },
 		);
 	}
 
@@ -78,6 +122,31 @@ export async function POST(req: Request) {
 		);
 	}
 
+	// Step 1 sends only the NIN; later steps send the NIN with the phone digits.
+	const stepOne = input.phoneLast4 === undefined || input.phoneLast4 === null || input.phoneLast4 === "";
+	const phone4 = String(input.phoneLast4 ?? "").trim();
+	if (!stepOne && !/^\d{4}$/.test(phone4)) {
+		return NextResponse.json(
+			{ ok: false, code: "invalid", message: "Enter the last 4 digits of your registered phone number." },
+			{ status: 422 },
+		);
+	}
+
+	try {
+		if (await isLocked(nin)) {
+			return NextResponse.json(
+				{ ok: false, code: "rate_limited", message: "Too many incorrect attempts for this NIN. Please try again in 15 minutes." },
+				{ status: 429 },
+			);
+		}
+	} catch (error) {
+		console.error("Pre-admission exam NIN lockout check failed:", error);
+		return NextResponse.json(
+			{ ok: false, code: "unavailable", message: "Verification is temporarily unavailable. Please try again shortly." },
+			{ status: 503 },
+		);
+	}
+
 	try {
 		const data = await findExamCandidates(nin);
 
@@ -89,7 +158,24 @@ export async function POST(req: Request) {
 		if (!data.some((r: Record<string, unknown>) => isVerified(r))) {
 			return NextResponse.json({ ok: false, code: "not_verified" });
 		}
-		const candidate = data.find((r: Record<string, unknown>) => isVerified(r)) as Record<string, unknown>;
+		if (stepOne) {
+			return NextResponse.json({ ok: true, code: "nin_found" });
+		}
+
+		// Second check: last 4 digits of the phone number on the registration.
+		const matches = data.filter((r: Record<string, unknown>) => last4(r.phone_number) === phone4);
+		if (matches.length === 0) {
+			await recordFail(nin);
+			return NextResponse.json({ ok: false, code: "phone_mismatch" });
+		}
+		await clearFails(nin);
+
+		const candidate = matches.find((r: Record<string, unknown>) => isVerified(r)) as
+			| Record<string, unknown>
+			| undefined;
+		if (!candidate) {
+			return NextResponse.json({ ok: false, code: "not_verified" });
+		}
 
 		const course = resolveCourse(String(candidate.selected_course ?? ""));
 		if (!course) {

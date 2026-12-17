@@ -89,9 +89,93 @@ pm2 startup
 ### Registration storage
 
 `REGISTRATIONS_DATA_SOURCE=db` selects PostgreSQL; `REGISTRATIONS_DATA_SOURCE=csv`
-selects CSV storage. The current runtime and migration script read the PostgreSQL
-connection string from `NEXT_PUBLIC_SUPABASE_URL`; despite the variable name, keep
-it server-side and never expose its value to browser code.
+selects CSV storage. Set the PostgreSQL connection string in the server-only
+`DATABASE_URL` variable. `NEXT_PUBLIC_SUPABASE_URL` remains a compatibility
+fallback for existing deployments; despite its name, never expose its value to
+browser code.
+
+The application pool defaults to five connections per Node.js process. Set
+`DATABASE_POOL_MAX` to an integer from 1 to 20 to tune it; calculate the total
+potential connections as this value multiplied by the number of app processes
+and instances. Prefer the provider-supported pooled connection string when
+available, and keep the aggregate below the provider's limit with headroom for
+migrations and administration. The in-process wait queue defaults to at most
+2,000 waiting database operations (`DATABASE_QUEUE_MAX`, range 0–10,000), in
+addition to active pool connections. Queue capacity is per process; calculate
+the total across all app processes. Waiters time out after five seconds and
+over-capacity requests receive HTTP 503 rather than opening more connections.
+This is a buffering limit, not a throughput guarantee. During a connection
+incident, pause seed/import/export jobs and inspect provider connection counts
+and slow-query metrics before restarting jobs or retrying requests.
+The migration creates a concurrent expression index for normalized NIN lookups
+on its first run; run `npm run db:migrate` during a lower-traffic window and
+verify index completion in the provider before targeting high lookup rates.
+
+Public JSON GETs check Redis first: bank and university lists (24 hours),
+unfiltered polling-unit data (one hour), the default publication list (30
+seconds), publication metadata (five minutes), and aggregate course counts (30
+seconds). Redis hits include `X-Shared-Cache: HIT`; per-process fallback hits
+show `LOCAL`. Misses are filled from their source and marked `MISS`. Query
+variants that could create unbounded cache keys are marked `BYPASS`. The NIN
+status endpoint uses the same Redis-first approach
+for minimal status results, fresh for 30 seconds and retained up to five
+minutes; an outage fallback is marked `stale: true` and omits registration
+details. Without a recent cache it returns HTTP 503, never an inferred
+verification. Private registration responses, admin/export routes, and large
+publication streams are intentionally not cached. Exam-pass issuance always
+checks the database directly.
+
+For multi-instance status caching and exam verification rate-limit coordination,
+configure `REDIS_URL` with a managed private Redis URL (prefer the `rediss://`
+TLS scheme); the application reuses one connection per process. For
+lower-throughput or quota-limited deployments, `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` are also supported. At 1,000 Redis operations/second,
+select a provider plan that explicitly supports that throughput and validate it
+with a load test. One API
+request may perform multiple Redis commands, so size for command volume rather
+than request volume; do not assume a free tier will meet a 1,000 requests/second
+target. Without shared Redis, cache entries
+and exam throttles are per process and reset on restart. When shared Redis is
+configured, exam verification fails closed with HTTP 503 if Redis is
+unavailable.
+
+All API GET handlers except the protected Redis-sync cron endpoint use a shared
+per-IP limit of 120 requests per 10 minutes. The NIN status GET endpoint has
+additional limits: 20 lookups per IP per 10 minutes and 5 lookups per normalized
+NIN per 15 minutes. Exceeded limits return HTTP 429 with `Retry-After`; counters
+use hashed Redis keys and expire automatically. `API_GET_RATE_LIMIT_ENABLED`
+defaults to `true`; set it to `false` to disable these GET limits. Only `true`
+and `false` are valid values; an invalid value returns HTTP 503. Changing this
+variable in Vercel requires a redeploy. It does not disable POST exam limits,
+Redis caching, or cron authorization. Without shared Redis, fallback counters
+are per process; if configured Redis is unavailable, the endpoint fails closed
+with HTTP 503.
+
+### Daily PostgreSQL-to-Redis registration snapshot
+
+The Vercel Cron job at `/api/cron/redis-registration-sync` copies every row and
+column in the repository's `registrations` table to a versioned Redis snapshot.
+The current repository schema defines no other persistent application tables.
+The snapshot contains personal data, including NIN and bank-account fields;
+restrict the Redis token to server-side use and secure access to the Upstash
+project. The active snapshot is switched only after the full database snapshot
+has been written, and the previous version is then removed.
+
+Set `CRON_SECRET` in Vercel and configure the `DATABASE_URL` and Redis variables
+described above. The first run creates the initial snapshot; the Hobby schedule
+runs once per day at 03:00 UTC, with Vercel's documented timing window of up to
+59 minutes. Changes made after a run can therefore remain absent from Redis for
+nearly 25 hours. This is not a five-minute or real-time sync. Run the protected
+cron endpoint manually after deployment if the initial snapshot is needed
+before the next scheduled invocation. Check the function logs for the
+`rowCount` and `snapshotId` response; a failed run leaves the previous active
+snapshot in place.
+
+Bulk seed/import/export commands are operational jobs, not request handlers.
+Run at most one at a time during database pressure and prefer dry runs first.
+The application does not currently provide a durable background job queue, so
+do not launch bulk work concurrently across app instances or repeatedly retry
+failed jobs.
 
 To seed registrations directly from the configured private R2 CSV object:
 
@@ -118,7 +202,8 @@ npm run db:seed-r2 -- --file data/registrations_seed.csv --apply
 The first command validates and runs a rolled-back dry run; use `--apply` only
 after reviewing the result. The path is relative to the repository root.
 
-The seed command reads the connection string from `NEXT_PUBLIC_SUPABASE_URL`.
+The seed command reads the connection string from `DATABASE_URL` (falling back
+to `NEXT_PUBLIC_SUPABASE_URL`).
 `DATABASE_SSL=false` disables TLS for the seed command; use that only over a
 trusted private network, never over a public connection. The database schema has
 required fields and unique constraints, so missing required values or duplicate

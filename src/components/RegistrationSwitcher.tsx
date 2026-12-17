@@ -10,13 +10,6 @@ export function RegistrationSwitcher() {
 
 	const editId = searchParams.get("id");
 	const isFinding = searchParams.has("find");
-	const allowRegistration = searchParams.has("allow");
-	const canRegister = allowRegistration;
-
-	const switchMode = () => {
-		const suffix = allowRegistration ? (isFinding ? "?allow" : "?find&allow") : isFinding ? "" : "?find";
-		router.push(`/skill-up${suffix}`);
-	};
 
 	if (editId) {
 		return <EditRegistration registrationId={editId} />;

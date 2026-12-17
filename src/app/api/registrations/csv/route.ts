@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 import {
 	createRegistration,
 	isCsvSource,
@@ -27,6 +28,9 @@ function getFilters(searchParams: URLSearchParams): Record<string, string> {
 }
 
 export async function GET(req: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(req);
+	if (rateLimitResponse) return rateLimitResponse;
+
 	try {
 		const { searchParams } = new URL(req.url);
 		const { limit, offset } = parsePagination(searchParams);

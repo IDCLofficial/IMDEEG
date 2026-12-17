@@ -100,7 +100,7 @@ async function main() {
 
 	const pool = new Pool({
 		connectionString,
-		ssl: { rejectUnauthorized: false },
+		ssl: false,
 	});
 
 	try {

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
+import { withPublicJsonCache } from "@/lib/publicJsonCache";
 
 export const runtime = "nodejs";
 
@@ -32,24 +34,29 @@ const getDepartmentNames = (payload: unknown): string[] => {
 	).sort((a, b) => a.localeCompare(b));
 };
 
-export async function GET() {
-	try {
-		const response = await fetch(
-			"https://ng-universities.vercel.app/api/v1/universities",
-			{
-				headers: {
-					Accept: "application/json",
+export async function GET(req: Request) {
+	const rateLimitResponse = await checkApiGetRateLimit(req);
+	if (rateLimitResponse) return rateLimitResponse;
+
+	return withPublicJsonCache(req, "universities", 24 * 60 * 60_000, async () => {
+		try {
+			const response = await fetch(
+				"https://ng-universities.vercel.app/api/v1/universities",
+				{
+					headers: {
+						Accept: "application/json",
+					},
 				},
-			},
-		);
+			);
 
-		if (!response.ok) {
-			return NextResponse.json([], { status: response.status });
+			if (!response.ok) {
+				return NextResponse.json([], { status: response.status });
+			}
+
+			const data = await response.json();
+			return NextResponse.json(getDepartmentNames(data));
+		} catch {
+			return NextResponse.json([], { status: 500 });
 		}
-
-		const data = await response.json();
-		return NextResponse.json(getDepartmentNames(data));
-	} catch {
-		return NextResponse.json([], { status: 500 });
-	}
+	});
 }

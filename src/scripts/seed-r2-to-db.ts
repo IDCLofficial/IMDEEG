@@ -106,9 +106,9 @@ async function main() {
 		throw new Error(`No registration rows found in ${source}.`);
 	}
 
-	const connectionString = process.env.NEXT_PUBLIC_SUPABASE_URL;
+	const connectionString = process.env.DATABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 	if (!connectionString) {
-		throw new Error("NEXT_PUBLIC_SUPABASE_URL is not set in the environment.");
+		throw new Error("DATABASE_URL is not set in the environment.");
 	}
 
 	console.log(
@@ -125,6 +125,7 @@ async function main() {
 	const pool = new Pool({
 		connectionString,
 		ssl: false,
+		max: 1,
 		connectionTimeoutMillis: 10000,
 	});
 	const client = await pool.connect();

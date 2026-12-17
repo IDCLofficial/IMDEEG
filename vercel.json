@@ -1,0 +1,8 @@
+{
+	"crons": [
+		{
+			"path": "/api/cron/redis-registration-sync",
+			"schedule": "0 3 * * *"
+		}
+	]
+}

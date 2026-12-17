@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicationStream } from "../../../../../../lib/r2";
+import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,6 +18,9 @@ function safeFilename(filename: string): string {
 }
 
 export async function GET(req: NextRequest, context: RouteContext) {
+  const rateLimitResponse = await checkApiGetRateLimit(req);
+  if (rateLimitResponse) return rateLimitResponse;
+
   const { key: segments } = await context.params;
 
   if (!segments || segments.length === 0) {
