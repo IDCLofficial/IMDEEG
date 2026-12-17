@@ -312,6 +312,7 @@ export async function writeCsvFile(
 		version,
 		headers: [...headers],
 		rows: rows.map((r) => ({ ...r })),
+		checkedAt: Date.now(),
 	});
 }
 
