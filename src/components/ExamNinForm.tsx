@@ -17,13 +17,12 @@ type Details = { name: string; course: string; group: "A" | "B" | null; sessions
 
 type Result =
 	| null
-	| { code: "nin_found" | "details" | "entered"; message?: string; details?: Details; serverNow?: string; url?: string | null; ticket?: string }
+	| { code: "nin_found" | "details" | "entered"; message?: string; details?: Details; serverNow?: string; url?: string | null }
 	| {
 			code:
 				| "not_registered"
 				| "not_verified"
 				| "not_open"
-				| "expired"
 				| "unknown_course"
 				| "unavailable"
 				| "busy"
@@ -36,10 +35,6 @@ const ERRORS: Record<string, { title: string; body: string }> = {
 	not_registered: {
 		title: "Not on the Cohort 5 list",
 		body: "Your NIN is not on the skill up cohort 5 registration list, you are not eligible for this exam.",
-	},
-	expired: {
-		title: "Session expired",
-		body: "Your session has expired. Please go back and enter your NIN again.",
 	},
 	unknown_course: {
 		title: "Course not on timetable",
@@ -69,7 +64,6 @@ export function ExamNinForm() {
 	const [now, setNow] = useState(() => Date.now());
 	const [entered, setEntered] = useState(false);
 	const [examUrl, setExamUrl] = useState<string | null>(null);
-	const [ticket, setTicket] = useState("");
 	const [nin, setNin] = useState("");
 	const [touched, setTouched] = useState(false);
 	const [loading, setLoading] = useState(false);
@@ -102,7 +96,6 @@ export function ExamNinForm() {
 				details: data.details,
 				serverNow: data.serverNow,
 				url: data.url,
-				ticket: data.ticket,
 			};
 		} catch {
 			return { code: "unavailable", message: "Unable to connect. Check your network and try again." };
@@ -128,7 +121,6 @@ export function ExamNinForm() {
 
 		if (r?.code === "details" && r.details) {
 			setDetails(r.details);
-			setTicket(r.ticket ?? "");
 			setSkew(r.serverNow ? new Date(r.serverNow).getTime() - Date.now() : 0);
 			setNow(Date.now());
 			setEntered(false);
@@ -143,7 +135,13 @@ export function ExamNinForm() {
 		if (loading) return;
 		setLoading(true);
 		setResult(null);
-		const r = await call({ ticket, action: "enter" });
+		// Retry briefly if the portal is busy, as with the NIN check.
+		let r: Result = null;
+		for (let attempt = 0; attempt < 4; attempt++) {
+			r = await call({ nin, action: "enter" });
+			if (r?.code !== "busy" && r?.code !== "unavailable") break;
+			await new Promise((res) => setTimeout(res, 600 + Math.random() * 1800));
+		}
 		setLoading(false);
 		if (r?.code === "entered") {
 			setEntered(true);
