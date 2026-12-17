@@ -262,10 +262,10 @@ export function ExamNinForm() {
 				<button
 					type="button"
 					onClick={enterExam}
-					disabled={!open || loading || entered}
+					disabled
 					className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
 				>
-					{loading ? "Checking…" : "Enter Exam"}
+					Enter Exam
 				</button>
 
 				{entered && (
