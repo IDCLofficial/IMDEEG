@@ -23,6 +23,8 @@ const HEADERS = [
 	"polling_unit",
 	"residential_address",
 	"selected_course",
+	"course_stream",
+	"class_group",
 	"selected_center",
 	"time_frame",
 	"has_disability",

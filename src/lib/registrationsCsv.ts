@@ -116,11 +116,11 @@ export function assertCanonicalHeaders(headers: string[]) {
 	}
 }
 
-export async function readRegistrationsCsv(): Promise<{
+export async function readRegistrationsCsv(options: { mutable?: boolean } = {}): Promise<{
 	headers: string[];
 	rows: RegistrationCsvRow[];
 }> {
-	const { headers, rows } = await readCsvFile(REGISTRATIONS_CSV_PATH);
+	const { headers, rows } = await readCsvFile(REGISTRATIONS_CSV_PATH, options);
 	const effectiveHeaders =
 		headers.length === 0 ? [...REGISTRATION_CSV_HEADERS] : headers;
 	assertCanonicalHeaders(effectiveHeaders);

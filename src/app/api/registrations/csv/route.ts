@@ -7,15 +7,16 @@ import {
 	REGISTRATION_CSV_HEADERS,
 	UNASSIGNED_COURSE_FILTER,
 } from "@/lib/registrationStore";
-import { asErrorResponse, parsePagination } from "@/lib/csvApi";
+import {
+	asErrorResponse,
+	clearRegistrationListCache,
+	getCachedRegistrationList,
+	parsePagination,
+	setCachedRegistrationList,
+} from "@/lib/csvApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-type Cached = { at: number; body: unknown };
-const responseCache = new Map<string, Cached>();
-const RESPONSE_CACHE_TTL_MS = Number(process.env.REGISTRATIONS_CSV_CACHE_TTL_MS ?? "15000");
-const RESPONSE_CACHE_MAX = 500;
 
 function getFilters(searchParams: URLSearchParams): Record<string, string> {
 	const reserved = new Set(["limit", "offset", "sort", "q", "course_missing"]);
@@ -38,11 +39,9 @@ export async function GET(req: Request) {
 
 	try {
 		const url = new URL(req.url);
-		const cacheKey = url.search;
-		const now = Date.now();
-		const cached = responseCache.get(cacheKey);
-		if (cached && now - cached.at < RESPONSE_CACHE_TTL_MS) {
-			return NextResponse.json(cached.body, { headers: { "X-Registrations-Cache": "HIT" } });
+		const cached = getCachedRegistrationList(url.search);
+		if (cached) {
+			return NextResponse.json(cached, { headers: { "X-Registrations-Cache": "HIT" } });
 		}
 		const { searchParams } = url;
 		const { limit, offset } = parsePagination(searchParams);
@@ -51,11 +50,7 @@ export async function GET(req: Request) {
 		const search = searchParams.get("q")?.trim() || "";
 		const { total, data } = await listRegistrations({ limit, offset, sort, filters, search });
 		const body = { ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data };
-		if (responseCache.size >= RESPONSE_CACHE_MAX) {
-			const oldest = responseCache.keys().next().value;
-			if (oldest) responseCache.delete(oldest);
-		}
-		responseCache.set(cacheKey, { at: now, body });
+		setCachedRegistrationList(url.search, body);
 		return NextResponse.json(body, { headers: { "X-Registrations-Cache": "MISS" } });
 	} catch (error) {
 		return asErrorResponse(error);
@@ -76,6 +71,7 @@ export async function POST(req: Request) {
 
 	try {
 		const data = await createRegistration(body as Record<string, unknown>);
+		clearRegistrationListCache();
 		return NextResponse.json({ ok: true, data }, { status: 201 });
 	} catch (error) {
 		return asErrorResponse(error);

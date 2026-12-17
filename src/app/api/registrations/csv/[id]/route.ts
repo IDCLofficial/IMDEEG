@@ -6,7 +6,7 @@ import {
 	isValidRegistrationId,
 	updateRegistration,
 } from "@/lib/registrationStore";
-import { asErrorResponse } from "@/lib/csvApi";
+import { asErrorResponse, clearRegistrationListCache } from "@/lib/csvApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,6 +46,7 @@ export async function PATCH(req: Request, context: Ctx) {
 			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 422 });
 		}
 		const row = await updateRegistration(id, body as Record<string, unknown>);
+		clearRegistrationListCache();
 		return NextResponse.json({ ok: true, data: row });
 	} catch (error) {
 		return asErrorResponse(error);
@@ -59,6 +60,7 @@ export async function DELETE(req: Request, context: Ctx) {
 			return NextResponse.json({ ok: false, message: "Invalid registration id." }, { status: 422 });
 		}
 		const deleted = await deleteRegistration(id);
+		clearRegistrationListCache();
 		return NextResponse.json({ ok: true, data: deleted });
 	} catch (error) {
 		return asErrorResponse(error);
