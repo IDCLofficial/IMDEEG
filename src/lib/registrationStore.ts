@@ -167,6 +167,28 @@ export type RegistrationCreateInput = Record<string, unknown>;
 
 // --- CSV helpers ---
 
+type CsvIndex = { rows: RegistrationCsvRow[]; byNin: Map<string, RegistrationCsvRow[]> };
+let csvIndex: CsvIndex | null = null;
+
+function getCsvIndex(rows: RegistrationCsvRow[]): CsvIndex {
+	if (csvIndex && csvIndex.rows === rows) return csvIndex;
+	const byNin = new Map<string, RegistrationCsvRow[]>();
+	for (const row of rows) {
+		const nin = normalizeNin(row.nin);
+		if (!nin) continue;
+		const bucket = byNin.get(nin);
+		if (bucket) bucket.push(row);
+		else byNin.set(nin, [row]);
+	}
+	csvIndex = { rows, byNin };
+	return csvIndex;
+}
+
+async function csvRowsIndexed() {
+	const { rows } = await readRegistrationsCsv();
+	return getCsvIndex(rows);
+}
+
 async function csvList(opts: {
 	limit: number;
 	offset: number;
@@ -176,7 +198,17 @@ async function csvList(opts: {
 }) {
 	const { rows } = await readRegistrationsCsv();
 	const search = opts.search?.trim().toLowerCase() ?? "";
-	let filtered = rows.filter((r) =>
+	const ninOnly =
+		!search &&
+		Object.keys(opts.filters).length === 1 &&
+		typeof opts.filters.nin === "string" &&
+		opts.filters.nin.trim() !== "";
+	let source = rows;
+	if (ninOnly) {
+		const idx = getCsvIndex(rows);
+		source = idx.byNin.get(normalizeNin(opts.filters.nin)) ?? [];
+	}
+	let filtered = source.filter((r) =>
 		matchesFilters(r, opts.filters) &&
 		(!search || [r.id, r.full_name, r.email, r.phone_number, r.nin]
 			.some((value) => value.toLowerCase().includes(search))),
@@ -277,9 +309,9 @@ async function csvLookup(email?: string | null, phone?: string | null) {
 }
 
 async function csvLookupByNin(nin: string) {
-	const { rows } = await readRegistrationsCsv();
+	const idx = await csvRowsIndexed();
 	const target = normalizeNin(nin);
-	return rows.find((r) => normalizeNin(r.nin) === target) ?? null;
+	return idx.byNin.get(target)?.[0] ?? null;
 }
 
 async function csvImportRows(incoming: RegistrationCsvRow[], mode: "replace" | "merge") {

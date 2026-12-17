@@ -12,6 +12,11 @@ import { asErrorResponse, parsePagination } from "@/lib/csvApi";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type Cached = { at: number; body: unknown };
+const responseCache = new Map<string, Cached>();
+const RESPONSE_CACHE_TTL_MS = Number(process.env.REGISTRATIONS_CSV_CACHE_TTL_MS ?? "15000");
+const RESPONSE_CACHE_MAX = 500;
+
 function getFilters(searchParams: URLSearchParams): Record<string, string> {
 	const reserved = new Set(["limit", "offset", "sort", "q", "course_missing"]);
 	const filters: Record<string, string> = {};
@@ -32,13 +37,26 @@ export async function GET(req: Request) {
 	if (rateLimitResponse) return rateLimitResponse;
 
 	try {
-		const { searchParams } = new URL(req.url);
+		const url = new URL(req.url);
+		const cacheKey = url.search;
+		const now = Date.now();
+		const cached = responseCache.get(cacheKey);
+		if (cached && now - cached.at < RESPONSE_CACHE_TTL_MS) {
+			return NextResponse.json(cached.body, { headers: { "X-Registrations-Cache": "HIT" } });
+		}
+		const { searchParams } = url;
 		const { limit, offset } = parsePagination(searchParams);
 		const sort = searchParams.get("sort") || "created_at";
 		const filters = getFilters(searchParams);
 		const search = searchParams.get("q")?.trim() || "";
 		const { total, data } = await listRegistrations({ limit, offset, sort, filters, search });
-		return NextResponse.json({ ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data });
+		const body = { ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data };
+		if (responseCache.size >= RESPONSE_CACHE_MAX) {
+			const oldest = responseCache.keys().next().value;
+			if (oldest) responseCache.delete(oldest);
+		}
+		responseCache.set(cacheKey, { at: now, body });
+		return NextResponse.json(body, { headers: { "X-Registrations-Cache": "MISS" } });
 	} catch (error) {
 		return asErrorResponse(error);
 	}

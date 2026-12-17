@@ -12,10 +12,12 @@ type CsvCache = {
 	version: string;
 	headers: string[];
 	rows: CsvRow[];
+	checkedAt: number;
 };
 
 const cache = new Map<string, CsvCache>();
 const locks = new Map<string, Promise<void>>();
+const VERSION_CHECK_TTL_MS = Number(process.env.CSV_VERSION_CHECK_TTL_MS ?? "5000");
 
 export class CsvError extends Error {
 	status: number;
@@ -239,16 +241,21 @@ export function stringifyCsv(headers: string[], rows: CsvRow[]): string {
 async function readCache(key: string): Promise<CsvCache> {
 	const storage = getStorage();
 	const cacheId = cacheKey(storage, key);
+	const cached = cache.get(cacheId);
+	const now = Date.now();
+	if (cached && now - cached.checkedAt < VERSION_CHECK_TTL_MS) {
+		return cached;
+	}
 	const version = await storage.getVersion(key);
 
-	const cached = cache.get(cacheId);
 	if (cached && cached.version === version) {
+		cached.checkedAt = now;
 		return cached;
 	}
 
 	const text = normalizeNewlines(await storage.readText(key));
 	const { headers, rows } = parseCsv(text);
-	const next: CsvCache = { version, headers, rows };
+	const next: CsvCache = { version, headers, rows, checkedAt: now };
 	cache.set(cacheId, next);
 	return next;
 }
@@ -258,8 +265,8 @@ export async function readCsvFile(
 ): Promise<{ headers: string[]; rows: CsvRow[] }> {
 	const cached = await readCache(key);
 	return {
-		headers: [...cached.headers],
-		rows: cached.rows.map((r) => ({ ...r })),
+		headers: cached.headers.slice(),
+		rows: cached.rows.slice(),
 	};
 }
 
@@ -305,6 +312,7 @@ export async function writeCsvFile(
 		version,
 		headers: [...headers],
 		rows: rows.map((r) => ({ ...r })),
+		checkedAt: Date.now(),
 	});
 }
 
