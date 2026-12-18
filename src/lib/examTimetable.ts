@@ -28,9 +28,20 @@ export type TimetableEntry = {
 	end?: string;
 };
 
+/** Graphic Design course_stream "1"-"6" → batch letter "A"-"F". */
+const GD_BATCH_LETTERS: Record<string, string> = {
+	"1": "A",
+	"2": "B",
+	"3": "C",
+	"4": "D",
+	"5": "E",
+	"6": "F",
+};
+
 /** Student-facing label for a candidate's assigned batch. */
 export function batchLabel(course: Course, stream: string): string {
-	return course === "Graphic Design" ? `Batch ${stream}` : stream === "2" ? "Afternoon Batch" : "Morning Batch";
+	if (course !== "Graphic Design") return stream === "2" ? "Afternoon Batch" : "Morning Batch";
+	return `Batch ${GD_BATCH_LETTERS[stream] ?? stream.toUpperCase()}`;
 }
 
 /** Start and end time for an entry: its own override, else the slot default. */
