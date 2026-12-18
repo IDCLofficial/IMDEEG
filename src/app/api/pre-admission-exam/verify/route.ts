@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { examLinkFor } from "@/lib/examLinks";
-import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow, type Group } from "@/lib/examTimetable";
+import { SLOTS, batchLabel, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import { recordGateOutcome } from "@/lib/gateMetrics";
 import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
 import { listRegistrations } from "@/lib/registrationStore";
@@ -34,13 +34,6 @@ const to12h = (hhmm: string) => {
 };
 const dayLabel = (iso: string) =>
 	new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-
-// Split courses: course_stream 1..6 = Group A..F, each with its own window.
-const STREAM_GROUPS: Record<string, Group> = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F" };
-const groupOf = (r: Record<string, unknown>): Group | undefined => {
-	const stream = String(r.course_stream ?? "").trim();
-	return STREAM_GROUPS[stream];
-};
 
 // Greeting name: registrations follow NIN-slip order (surname first), so the second name is the
 // given name. A single-name registration uses that name.
@@ -144,11 +137,11 @@ export async function POST(req: Request) {
 			});
 		}
 
-		// Groups only apply to courses the timetable splits (Graphic Design, Video & Photo Editing).
-		const isSplitCourse = entriesForCourse(course).some((e) => e.group);
-		const group = isSplitCourse ? groupOf(candidate) : undefined;
+		// Streams only apply to courses the timetable batches (Graphic Design, Video & Photo Editing).
+		const isBatchedCourse = entriesForCourse(course).some((e) => e.stream);
+		const stream = isBatchedCourse ? String(candidate.course_stream ?? "").trim() || undefined : undefined;
 		const now = new Date();
-		const access = getExamAccess(course, { group, now });
+		const access = getExamAccess(course, { stream, now });
 
 		// Action "enter": release the exam link, only if this candidate's exam is open right now.
 		if (input.action === "enter") {
@@ -158,20 +151,20 @@ export async function POST(req: Request) {
 					{ status: 409 },
 				);
 			}
-			// The open session says which group is writing now.
-			return respond({ ok: true, code: "entered", url: examLinkFor(course, access.entry.group) });
+			return respond({ ok: true, code: "entered", url: examLinkFor(course, access.entry.stream) });
 		}
 
-		// Action "check": show the candidate their course, group and exam time.
+		// Action "check": show the candidate their course, batch and exam time.
 		const sessions = entriesForCourse(course)
-			.filter((e) => !group || !e.group || e.group === group)
+			.filter((e) => !stream || !e.stream || e.stream === stream)
 			.map((e) => {
 				const { opensAt, closesAt } = slotWindow(e);
 				return {
 					day: dayLabel(e.date),
 					slot: SLOTS[e.slot].label,
 					time: `${to12h(entryTimes(e).start)} to ${to12h(entryTimes(e).end)}`,
-					group: e.group ?? null,
+					stream: e.stream ?? null,
+					batch: e.stream ? batchLabel(course, e.stream) : null,
 					opensAt: opensAt.toISOString(),
 					closesAt: closesAt.toISOString(),
 				};
@@ -181,7 +174,13 @@ export async function POST(req: Request) {
 			ok: true,
 			code: "details",
 			serverNow: now.toISOString(),
-			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
+			details: {
+				name: displayName(candidate.full_name),
+				course,
+				stream: stream ?? null,
+				batch: stream ? batchLabel(course, stream) : null,
+				sessions,
+			},
 		});
 	} catch (error) {
 		console.error("Pre-admission exam NIN check failed:", error);

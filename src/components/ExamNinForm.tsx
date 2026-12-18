@@ -8,12 +8,13 @@ type Session = {
 	day: string;
 	slot: string;
 	time: string;
-	group: "A" | "B" | "C" | "D" | "E" | "F" | null;
+	stream: string | null;
+	batch: string | null;
 	opensAt: string;
 	closesAt: string;
 };
 
-type Details = { name: string; course: string; group: "A" | "B" | "C" | "D" | "E" | "F" | null; sessions: Session[] };
+type Details = { name: string; course: string; stream: string | null; batch: string | null; sessions: Session[] };
 
 type Result =
 	| null
@@ -177,9 +178,9 @@ export function ExamNinForm() {
 		const upcoming = details.sessions
 			.filter((x) => t < +new Date(x.opensAt))
 			.sort((a, b) => +new Date(a.opensAt) - +new Date(b.opensAt))[0];
-		const groupText = details.group
-			? `Group ${details.group}`
-			: details.sessions.some((x) => x.group)
+		const batchText = details.batch
+			? details.batch
+			: details.sessions.some((x) => x.batch)
 				? "Not yet assigned"
 				: "No batch for this course";
 
@@ -232,7 +233,7 @@ export function ExamNinForm() {
 						</div>
 						<div className="flex justify-between gap-4 p-3">
 							<dt className="text-gray-600">Batch</dt>
-							<dd className="text-right font-semibold">{groupText}</dd>
+							<dd className="text-right font-semibold">{batchText}</dd>
 						</div>
 						<div className="flex justify-between gap-4 p-3">
 							<dt className="text-gray-600">Exam day and time</dt>
@@ -241,8 +242,7 @@ export function ExamNinForm() {
 									<p key={x.opensAt}>
 										{x.day}
 										<span className="block font-normal text-gray-600">
-											{x.slot}, {x.time}
-											{x.group ? ` (Group ${x.group})` : ""}
+											{x.batch ? `${x.batch}, ` : `${x.slot}, `}{x.time}
 										</span>
 									</p>
 								))}

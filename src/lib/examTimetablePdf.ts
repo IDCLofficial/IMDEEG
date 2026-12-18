@@ -1,4 +1,4 @@
-import { EXAM_TIMETABLE, SLOTS, entryTimes } from "@/lib/examTimetable";
+import { EXAM_TIMETABLE, SLOTS, batchLabel, entryTimes } from "@/lib/examTimetable";
 import { PAGE, PdfPage, buildPdf, wrap } from "@/lib/simplePdf";
 
 const GREEN: [number, number, number] = [0.07, 0.57, 0.34];
@@ -43,15 +43,16 @@ export function buildExamTimetablePdf() {
 	y += 26;
 
 	EXAM_TIMETABLE.forEach((entry, i) => {
-		const slot = { label: SLOTS[entry.slot].label, ...entryTimes(entry) };
-		const courses = entry.courses.join(", ") + (entry.group ? ` (Group ${entry.group})` : "");
+		const courses = entry.courses.join(", ");
+		const label = entry.stream ? batchLabel(entry.courses[0], entry.stream) : SLOTS[entry.slot].label;
+		const times = entryTimes(entry);
 		const lines = wrap(courses, COURSE_WIDTH, 11);
 		const h = Math.max(44, lines.length * 15 + 24);
 
 		if (i % 2 === 1) page.rect(MARGIN, y, PAGE.width - MARGIN * 2, h, [0.96, 0.97, 0.97]);
 		page.text(COLS.date, y + 22, fmtDate(entry.date), 11, "F2", DARK);
-		page.text(COLS.batch, y + 22, slot.label, 11, "F2", DARK);
-		page.text(COLS.batch, y + 22 + 13, `${to12h(slot.start)} - ${to12h(slot.end)}`, 9, "F1", GREY);
+		page.text(COLS.batch, y + 22, label, 11, "F2", DARK);
+		page.text(COLS.batch, y + 22 + 13, `${to12h(times.start)} - ${to12h(times.end)}`, 9, "F1", GREY);
 		lines.forEach((l, li) => page.text(COLS.course, y + 22 + li * 15, l, 11, "F1", DARK));
 		y += h;
 		page.line(MARGIN, y, PAGE.width - MARGIN, y);
@@ -63,7 +64,7 @@ export function buildExamTimetablePdf() {
 		"You can only write the exam if you are registered for the SkillUp Cohort 5 program.",
 		"Your NIN must be verified before you are allowed to take the exam.",
 		"The exam opens only to you on your assigned day and time. All times are West Africa Time (WAT).",
-		"For courses split into batches, the Morning Batch writes in the morning and the Afternoon Batch at noon.",
+		"Graphic Design is split into Batch 1-6 and Video & Photo Editing into Morning/Afternoon batches. Your batch and time are on the exam page.",
 		"Pay attention to every instruction given for the exam.",
 	];
 	y += 8;

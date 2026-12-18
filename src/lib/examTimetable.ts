@@ -8,7 +8,6 @@ import { ALL_COURSES, LEGACY_COURSES } from "@/lib/constants";
 
 export type Course = (typeof ALL_COURSES)[number];
 export type Slot = "morning" | "noon";
-export type Group = "A" | "B" | "C" | "D" | "E" | "F";
 
 const UTC_OFFSET = "+01:00";
 
@@ -22,12 +21,17 @@ export type TimetableEntry = {
 	date: string;
 	slot: Slot;
 	courses: readonly Course[];
-	/** Set when a course is split across groups, each with its own window. */
-	group?: Group;
+	/** Batch key matching registrations.course_stream (Graphic Design "1"-"6", Video & Photo Editing "1"/"2"). */
+	stream?: string;
 	/** Optional override of the slot's default times (HH:MM, 24-hour) for this entry only. */
 	start?: string;
 	end?: string;
 };
+
+/** Student-facing label for a candidate's assigned batch. */
+export function batchLabel(course: Course, stream: string): string {
+	return course === "Graphic Design" ? `Batch ${stream}` : stream === "2" ? "Afternoon Batch" : "Morning Batch";
+}
 
 /** Start and end time for an entry: its own override, else the slot default. */
 export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">) {
@@ -35,15 +39,14 @@ export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">
 }
 
 export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
-	// Graphic Design, 2026-12-18: six narrow groups instead of two, one per course_stream value.
-	{ date: "2026-12-18", slot: "morning", start: "11:30", end: "12:00", group: "A", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "morning", start: "12:10", end: "12:40", group: "B", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "noon", start: "13:00", end: "13:30", group: "C", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "noon", start: "13:40", end: "14:10", group: "D", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "noon", start: "14:20", end: "14:50", group: "E", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "noon", start: "15:00", end: "15:30", group: "F", courses: ["Graphic Design"] },
-	{ date: "2026-12-21", slot: "morning", group: "A", courses: ["Video & Photo Editing"] },
-	{ date: "2026-12-21", slot: "noon", group: "B", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-18", slot: "morning", stream: "1", start: "11:30", end: "12:00", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "morning", stream: "2", start: "12:10", end: "12:40", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "morning", stream: "3", start: "12:50", end: "13:20", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", stream: "4", start: "13:30", end: "14:00", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", stream: "5", start: "14:10", end: "14:40", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", stream: "6", start: "14:50", end: "15:20", courses: ["Graphic Design"] },
+	{ date: "2026-12-21", slot: "morning", stream: "1", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "noon", stream: "2", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-22", slot: "morning", courses: ["Data Analysis"] },
 	{ date: "2026-12-22", slot: "noon", courses: ["Computer Appreciation"] },
 	{ date: "2026-12-23", slot: "morning", courses: ["AI Content Creation", "AI Prompt Engineering"] },
@@ -81,7 +84,7 @@ export function resolveCourse(raw: string | null | undefined): Course | null {
 	return exact ?? COURSE_ALIASES[key] ?? COURSE_ALIASES[key.replace(/\s/g, "")] ?? null;
 }
 
-/** Timetable entries for a course (two for split courses). */
+/** Timetable entries for a course (batched courses have one per stream). */
 export function entriesForCourse(course: Course) {
 	return EXAM_TIMETABLE.filter((e) => e.courses.includes(course));
 }
@@ -102,17 +105,17 @@ export type ExamAccess =
 
 /**
  * Whether a course's exam is open right now.
- * For split courses pass the candidate's batch group; without it, any slot of the course counts.
+ * For batched courses pass the candidate's stream; without it, any entry of the course counts.
  */
 export function getExamAccess(
 	rawCourse: string | null | undefined,
-	opts: { group?: Group; now?: Date } = {},
+	opts: { stream?: string; now?: Date } = {},
 ): ExamAccess {
 	const course = resolveCourse(rawCourse);
 	if (!course) return { state: "unknown_course" };
 
 	const now = opts.now ?? new Date();
-	const entries = entriesForCourse(course).filter((e) => !opts.group || !e.group || e.group === opts.group);
+	const entries = entriesForCourse(course).filter((e) => !opts.stream || !e.stream || e.stream === opts.stream);
 
 	let next: { entry: TimetableEntry; opensAt: Date } | null = null;
 	for (const entry of entries) {
