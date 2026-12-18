@@ -51,7 +51,9 @@ export async function POST(req: Request) {
 	}
 	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
 
-	const nin = String(input.nin ?? "").trim();
+	// Strip spaces/dashes and restore a dropped leading zero — the usual ways an 11-digit NIN arrives short.
+	const digits = String(input.nin ?? "").replace(/\D/g, "");
+	const nin = /^\d{10}$/.test(digits) ? `0${digits}` : digits;
 	if (!/^\d{11}$/.test(nin)) {
 		return respond(
 			{ ok: false, code: "invalid", message: "Your NIN must be exactly 11 digits." },
@@ -86,7 +88,11 @@ export async function POST(req: Request) {
 				candidate = cached.value.candidate;
 			} else {
 				// Same lookup as GET /api/registrations/csv?nin=... — one simple call, nothing bespoke.
-				const { data } = await listRegistrations({ limit: 1, offset: 0, sort: "created_at", filters: { nin } });
+				const lookup = async (key: string) =>
+					(await listRegistrations({ limit: 1, offset: 0, sort: "created_at", filters: { nin: key } })).data;
+				let data = await lookup(nin);
+				// Some registrations lost their leading zero on import — retry without it.
+				if (data.length === 0 && nin.startsWith("0")) data = await lookup(nin.slice(1));
 
 				// Only outcomes and the candidate's own exam details are returned, never raw records.
 				if (data.length === 0) {

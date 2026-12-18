@@ -76,12 +76,16 @@ export function ExamNinForm() {
 		return () => clearInterval(t);
 	}, [step]);
 
+	// 10 digits is accepted too: a dropped leading zero is the usual reason an 11-digit NIN comes in short.
+	const isUsableNin = (n: string) => n.length === NIN_LENGTH - 1 || n.length === NIN_LENGTH;
+	const fullNin = (n: string) => (n.length === NIN_LENGTH - 1 ? `0${n}` : n);
+
 	const ninError = !touched
 		? ""
 		: nin.length === 0
 			? "Enter your NIN to continue."
-			: nin.length !== NIN_LENGTH
-				? `Your NIN must be exactly ${NIN_LENGTH} digits. You have entered ${nin.length}.`
+			: !isUsableNin(nin)
+				? `Your NIN must be 10 or 11 digits. You have entered ${nin.length}.`
 				: "";
 	const call = async (payload: Record<string, string>): Promise<Result> => {
 		try {
@@ -107,14 +111,15 @@ export function ExamNinForm() {
 	const submitNin = async (e: React.FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
 		setTouched(true);
-		if (nin.length !== NIN_LENGTH || loading) return;
+		if (!isUsableNin(nin) || loading) return;
+		const payload = fullNin(nin);
 
 		setLoading(true);
 		setResult(null);
 		// Retry with a short random delay if the portal is busy (many candidates at once).
 		let r: Result = null;
 		for (let attempt = 0; attempt < 5; attempt++) {
-			r = await call({ nin });
+			r = await call({ nin: payload });
 			if (r?.code !== "busy" && r?.code !== "unavailable") break;
 			await new Promise((res) => setTimeout(res, 800 + Math.random() * 2200));
 		}
@@ -139,7 +144,7 @@ export function ExamNinForm() {
 		// Retry briefly if the portal is busy, as with the NIN check.
 		let r: Result = null;
 		for (let attempt = 0; attempt < 4; attempt++) {
-			r = await call({ nin, action: "enter" });
+			r = await call({ nin: fullNin(nin), action: "enter" });
 			if (r?.code !== "busy" && r?.code !== "unavailable") break;
 			await new Promise((res) => setTimeout(res, 600 + Math.random() * 1800));
 		}
@@ -217,7 +222,7 @@ export function ExamNinForm() {
 			<div className="space-y-5">
 				<div className="flex items-center justify-between gap-3 rounded-lg bg-[#f4f8f6] p-3 text-sm">
 					<p>
-						NIN: <strong className="tracking-widest">{nin.slice(0, 3)}••••• {nin.slice(-3)}</strong>
+						NIN: <strong className="tracking-widest">{fullNin(nin).slice(0, 3)}••••• {fullNin(nin).slice(-3)}</strong>
 					</p>
 					<button type="button" onClick={changeNin} className="font-semibold text-primary-green underline">
 						Not you?
@@ -309,7 +314,7 @@ export function ExamNinForm() {
 					<strong>Numbers only</strong>: no spaces, dashes or letters.
 				</li>
 				<li>
-					<strong>Exactly 11 digits</strong>, for example 12345678901.
+					<strong>10 or 11 digits</strong>, for example 12345678901.
 				</li>
 				<li>
 					It must be <strong>your own NIN</strong>, the same one on your Cohort 5
@@ -354,7 +359,7 @@ export function ExamNinForm() {
 
 			<button
 				type="submit"
-				disabled={nin.length !== NIN_LENGTH || loading}
+				disabled={!isUsableNin(nin) || loading}
 				className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
 			>
 				{loading ? "Checking your NIN…" : "Continue"}
