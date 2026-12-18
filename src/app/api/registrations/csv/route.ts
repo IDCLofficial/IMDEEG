@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
+import { recordCsvNinOutcome } from "@/lib/csvNinMetrics";
 import {
 	createRegistration,
 	isCsvSource,
@@ -33,15 +34,26 @@ function getFilters(searchParams: URLSearchParams): Record<string, string> {
 }
 
 export async function GET(req: Request) {
+	const url = new URL(req.url);
+	// /monitor tracks only the single-NIN lookups the exam portal makes at entry, not admin
+	// listing/export calls, which never pass a nin.
+	const ninRequested = Boolean(url.searchParams.get("nin")?.trim());
+
 	const rateLimitResponse = await checkApiGetRateLimit(req);
-	if (rateLimitResponse) return rateLimitResponse;
+	if (rateLimitResponse) {
+		if (ninRequested) recordCsvNinOutcome("rate_limited", false);
+		return rateLimitResponse;
+	}
 
 	try {
-		const url = new URL(req.url);
 		const cacheKey = url.search;
 		const now = Date.now();
 		const cached = responseCache.get(cacheKey);
 		if (cached && now - cached.at < RESPONSE_CACHE_TTL_MS) {
+			if (ninRequested) {
+				const cachedTotal = (cached.body as { total?: number })?.total ?? 0;
+				recordCsvNinOutcome(cachedTotal > 0 ? "found" : "not_found", true);
+			}
 			return NextResponse.json(cached.body, { headers: { "X-Registrations-Cache": "HIT" } });
 		}
 		const { searchParams } = url;
@@ -51,6 +63,7 @@ export async function GET(req: Request) {
 		const search = searchParams.get("q")?.trim() || "";
 		const { total, data } = await listRegistrations({ limit, offset, sort, filters, search });
 		const body = { ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data };
+		if (ninRequested) recordCsvNinOutcome(total > 0 ? "found" : "not_found", true);
 		if (responseCache.size >= RESPONSE_CACHE_MAX) {
 			const oldest = responseCache.keys().next().value;
 			if (oldest) responseCache.delete(oldest);
@@ -58,6 +71,7 @@ export async function GET(req: Request) {
 		responseCache.set(cacheKey, { at: now, body });
 		return NextResponse.json(body, { headers: { "X-Registrations-Cache": "MISS" } });
 	} catch (error) {
+		if (ninRequested) recordCsvNinOutcome("error", false);
 		return asErrorResponse(error);
 	}
 }
