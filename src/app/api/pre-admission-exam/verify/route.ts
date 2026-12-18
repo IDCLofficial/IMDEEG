@@ -8,10 +8,14 @@ import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedR
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Once a candidate is verified their record barely changes, so it's cached for a while.
-// Nothing is cached for anyone not (yet) verified, so a later verification shows up right away.
+// Once a candidate is verified their record barely changes, so that outcome is cached for a
+// while. A "not verified" outcome is cached too, but only briefly — long enough to absorb a
+// burst of repeat checks (e.g. everyone refreshing at once) without each one hitting the
+// database, but short enough that a verification which just happened still shows up fast.
 const VERIFIED_CACHE_NAMESPACE = "exam-verify-candidate";
 const VERIFIED_CACHE_TTL_MS = 10 * 60_000;
+const NOT_VERIFIED_CACHE_TTL_MS = 20_000;
+type CachedOutcome = { verified: true; candidate: Record<string, unknown> } | { verified: false };
 
 // A NIN is verified when the registration's `status` is "verified" ("pending" otherwise).
 const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
@@ -72,9 +76,12 @@ export async function POST(req: Request) {
 		}
 
 		if (!candidate) {
-			const cached = await getSharedJsonCache<Record<string, unknown>>(VERIFIED_CACHE_NAMESPACE, nin);
-			if (cached.hit) {
-				candidate = cached.value;
+			const cached = await getSharedJsonCache<CachedOutcome>(VERIFIED_CACHE_NAMESPACE, nin);
+			if (cached.hit && !cached.value.verified) {
+				return NextResponse.json({ ok: false, code: "not_verified" });
+			}
+			if (cached.hit && cached.value.verified) {
+				candidate = cached.value.candidate;
 			} else {
 				// Same lookup as GET /api/registrations/csv?nin=... — one simple call, nothing bespoke.
 				const { data } = await listRegistrations({ limit: 1, offset: 0, sort: "created_at", filters: { nin } });
@@ -87,10 +94,19 @@ export async function POST(req: Request) {
 				// fresh database read, so it reflects a verification that just happened even if
 				// the bulk mirror hasn't been resynced yet.
 				if (!isVerified(data[0])) {
+					// Cached only briefly: absorbs a burst of repeat checks from the same NIN
+					// without hammering the database, but a verification shows up again in
+					// well under a minute instead of being hidden for the full 10-minute TTL.
+					await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
 					return NextResponse.json({ ok: false, code: "not_verified" });
 				}
 				candidate = data[0];
-				await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, candidate, VERIFIED_CACHE_TTL_MS);
+				await setSharedJsonCache(
+					VERIFIED_CACHE_NAMESPACE,
+					nin,
+					{ verified: true, candidate },
+					VERIFIED_CACHE_TTL_MS,
+				);
 				// The database just confirmed "verified" — refresh the bulk mirror too, so the
 				// next person with this NIN gets the fast path instead of hitting a stale miss.
 				try {
