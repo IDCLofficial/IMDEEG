@@ -1,12 +1,20 @@
 import { NextResponse } from "next/server";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import { recordGateOutcome } from "@/lib/gateMetrics";
 import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
 import { listRegistrations } from "@/lib/registrationStore";
 import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Every response goes through here so /monitor can see live request counts without the
+// gate's own logic having to remember to record them at each return site.
+function respond(body: { ok: boolean; code: string; [key: string]: unknown }, init?: ResponseInit) {
+	recordGateOutcome(body.code, body.ok);
+	return NextResponse.json(body, init);
+}
 
 // Once a candidate is verified their record barely changes, so that outcome is cached for a
 // while. A "not verified" outcome is cached too, but only briefly — long enough to absorb a
@@ -45,13 +53,13 @@ export async function POST(req: Request) {
 	try {
 		body = await req.json();
 	} catch {
-		return NextResponse.json({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
+		return respond({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
 	}
 	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
 
 	const nin = String(input.nin ?? "").trim();
 	if (!/^\d{11}$/.test(nin)) {
-		return NextResponse.json(
+		return respond(
 			{ ok: false, code: "invalid", message: "Your NIN must be exactly 11 digits." },
 			{ status: 422 },
 		);
@@ -78,7 +86,7 @@ export async function POST(req: Request) {
 		if (!candidate) {
 			const cached = await getSharedJsonCache<CachedOutcome>(VERIFIED_CACHE_NAMESPACE, nin);
 			if (cached.hit && !cached.value.verified) {
-				return NextResponse.json({ ok: false, code: "not_verified" });
+				return respond({ ok: false, code: "not_verified" });
 			}
 			if (cached.hit && cached.value.verified) {
 				candidate = cached.value.candidate;
@@ -88,7 +96,7 @@ export async function POST(req: Request) {
 
 				// Only outcomes and the candidate's own exam details are returned, never raw records.
 				if (data.length === 0) {
-					return NextResponse.json({ ok: false, code: "not_registered" });
+					return respond({ ok: false, code: "not_registered" });
 				}
 				// The NIN must be on the list AND verified to go any further. This is always a
 				// fresh database read, so it reflects a verification that just happened even if
@@ -98,7 +106,7 @@ export async function POST(req: Request) {
 					// without hammering the database, but a verification shows up again in
 					// well under a minute instead of being hidden for the full 10-minute TTL.
 					await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
-					return NextResponse.json({ ok: false, code: "not_verified" });
+					return respond({ ok: false, code: "not_verified" });
 				}
 				candidate = data[0];
 				await setSharedJsonCache(
@@ -128,7 +136,7 @@ export async function POST(req: Request) {
 
 		const course = resolveCourse(String(candidate.selected_course ?? ""));
 		if (!course) {
-			return NextResponse.json({
+			return respond({
 				ok: false,
 				code: "unknown_course",
 				message: "We could not find a timetable for your course. Please contact the SkillUp Imo support team.",
@@ -144,13 +152,13 @@ export async function POST(req: Request) {
 		// Action "enter": release the exam link, only if this candidate's exam is open right now.
 		if (input.action === "enter") {
 			if (access.state !== "open") {
-				return NextResponse.json(
+				return respond(
 					{ ok: false, code: "not_open", message: "Your exam is not open right now." },
 					{ status: 409 },
 				);
 			}
 			// The open session says which group is writing now (Group A morning, Group B noon).
-			return NextResponse.json({ ok: true, code: "entered", url: examLinkFor(course, access.entry.group) });
+			return respond({ ok: true, code: "entered", url: examLinkFor(course, access.entry.group) });
 		}
 
 		// Action "check": show the candidate their course, group and exam time.
@@ -168,7 +176,7 @@ export async function POST(req: Request) {
 				};
 			});
 
-		return NextResponse.json({
+		return respond({
 			ok: true,
 			code: "details",
 			serverNow: now.toISOString(),
@@ -176,7 +184,7 @@ export async function POST(req: Request) {
 		});
 	} catch (error) {
 		console.error("Pre-admission exam NIN check failed:", error);
-		return NextResponse.json(
+		return respond(
 			{ ok: false, code: "unavailable", message: "We couldn't check your NIN right now. Please try again shortly." },
 			{ status: 503 },
 		);
