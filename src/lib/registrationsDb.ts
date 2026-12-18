@@ -96,7 +96,7 @@ export function normalizeRegistrationRow(
 		if (!base.completed_registration.trim()) base.completed_registration = "false";
 		if (isSplitCourse(base.selected_course)) {
 			if (!base.course_stream.trim()) {
-				base.course_stream = randomCourseStream();
+				base.course_stream = randomCourseStream(base.selected_course);
 			}
 			if (!base.class_group.trim()) {
 				base.class_group = randomClassGroup();

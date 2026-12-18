@@ -64,7 +64,7 @@ export function buildExamTimetablePdf() {
 		"You can only write the exam if you are registered for the SkillUp Cohort 5 program.",
 		"Your NIN must be verified before you are allowed to take the exam.",
 		"The exam opens only to you on your assigned day and time. All times are West Africa Time (WAT).",
-		"Graphic Design is split into Batch A-F and Video & Photo Editing into Morning/Afternoon batches. Your batch and time are on the exam page.",
+		"Graphic Design, Video & Photo Editing, Data Analysis, Computer Appreciation, AI Content Creation and AI Prompt Engineering are split into batches. Your batch and time are on the exam page.",
 		"Pay attention to every instruction given for the exam.",
 	];
 	y += 8;
