@@ -74,13 +74,80 @@ function MinuteChart({ series }: { series: GateStats["series"] }) {
 	);
 }
 
+function LoginGate({ onAuthenticated }: { onAuthenticated: () => void }) {
+	const [password, setPassword] = useState("");
+	const [error, setError] = useState("");
+	const [submitting, setSubmitting] = useState(false);
+
+	async function submit(e: React.FormEvent) {
+		e.preventDefault();
+		setSubmitting(true);
+		setError("");
+		try {
+			const res = await fetch("/api/monitor/auth", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ password }),
+			});
+			const body = await res.json();
+			if (!res.ok || !body.ok) {
+				setError(body.message || "Invalid password.");
+				return;
+			}
+			onAuthenticated();
+		} catch {
+			setError("Could not reach the server.");
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
+	return (
+		<main className="flex min-h-screen items-center justify-center bg-[#f4f8f6] p-6 text-[#1e1e1e]">
+			<form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-lg border border-gray-200 bg-white p-6">
+				<h1 className="text-lg font-bold">Gate Monitor</h1>
+				<div>
+					<label htmlFor="monitor-password" className="block text-sm font-medium text-gray-700">
+						Password
+					</label>
+					<input
+						id="monitor-password"
+						type="password"
+						autoFocus
+						value={password}
+						onChange={(e) => setPassword(e.target.value)}
+						className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-green focus:outline-none"
+					/>
+				</div>
+				{error && <p className="text-sm text-red-600">{error}</p>}
+				<button
+					type="submit"
+					disabled={submitting || !password}
+					className="w-full rounded-lg bg-primary-green px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+				>
+					{submitting ? "Checking…" : "Enter"}
+				</button>
+			</form>
+		</main>
+	);
+}
+
 export default function MonitorPage() {
+	const [authState, setAuthState] = useState<"checking" | "out" | "in">("checking");
 	const [stats, setStats] = useState<GateStats | null>(null);
 	const [error, setError] = useState("");
 	const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 	const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 	useEffect(() => {
+		fetch("/api/monitor/auth", { cache: "no-store" })
+			.then((res) => res.json())
+			.then((body) => setAuthState(body.authenticated ? "in" : "out"))
+			.catch(() => setAuthState("out"));
+	}, []);
+
+	useEffect(() => {
+		if (authState !== "in") return;
 		let cancelled = false;
 
 		async function load() {
@@ -88,6 +155,10 @@ export default function MonitorPage() {
 				const res = await fetch("/api/monitor/gate-stats", { cache: "no-store" });
 				const body = await res.json();
 				if (cancelled) return;
+				if (res.status === 401) {
+					setAuthState("out");
+					return;
+				}
 				if (!res.ok || !body.ok) {
 					setError(body.message || "Could not load stats.");
 					return;
@@ -106,7 +177,14 @@ export default function MonitorPage() {
 			cancelled = true;
 			if (timerRef.current) clearInterval(timerRef.current);
 		};
-	}, []);
+	}, [authState]);
+
+	if (authState === "checking") {
+		return <main className="min-h-screen bg-[#f4f8f6]" />;
+	}
+	if (authState === "out") {
+		return <LoginGate onAuthenticated={() => setAuthState("in")} />;
+	}
 
 	const total = stats?.total ?? 0;
 	const ok = stats?.okCount ?? 0;
