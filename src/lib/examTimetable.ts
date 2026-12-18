@@ -131,8 +131,9 @@ export function getExamAccess(
 	let next: { entry: TimetableEntry; opensAt: Date } | null = null;
 	for (const entry of entries) {
 		const { opensAt, closesAt } = slotWindow(entry);
-		if (now >= opensAt && now < closesAt) return { state: "open", entry, closesAt };
-		if (now < opensAt && (!next || opensAt < next.opensAt)) next = { entry, opensAt };
+		// Lenient: once a candidate's window has opened, keep letting them in — it never auto-closes.
+		if (now >= opensAt) return { state: "open", entry, closesAt };
+		if (!next || opensAt < next.opensAt) next = { entry, opensAt };
 	}
 	return next ? { state: "not_yet", ...next } : { state: "closed" };
 }

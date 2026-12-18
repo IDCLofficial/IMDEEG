@@ -174,7 +174,8 @@ export function ExamNinForm() {
 
 	if (step === 2 && details) {
 		const t = now + skew;
-		const open = details.sessions.find((x) => t >= +new Date(x.opensAt) && t < +new Date(x.closesAt));
+		// Lenient: once a session has opened, it stays open — we never lock candidates out for being late.
+		const open = details.sessions.find((x) => t >= +new Date(x.opensAt));
 		const upcoming = details.sessions
 			.filter((x) => t < +new Date(x.opensAt))
 			.sort((a, b) => +new Date(a.opensAt) - +new Date(b.opensAt))[0];
@@ -186,10 +187,13 @@ export function ExamNinForm() {
 
 		let status: { tone: "green" | "amber"; title: string; body: string };
 		if (open) {
+			const stillWithinWindow = t < +new Date(open.closesAt);
 			status = {
 				tone: "green",
 				title: "Your exam is open",
-				body: `You can enter now. The exam closes at ${open.time.split(" to ")[1]}.`,
+				body: stillWithinWindow
+					? `You can enter now. The exam closes at ${open.time.split(" to ")[1]}.`
+					: "You can still enter now.",
 			};
 		} else if (upcoming) {
 			const watDay = (ms: number) => new Date(ms + 3600000).toISOString().slice(0, 10);
