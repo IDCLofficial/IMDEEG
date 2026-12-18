@@ -8,12 +8,12 @@ type Session = {
 	day: string;
 	slot: string;
 	time: string;
-	group: "A" | "B" | null;
+	group: "A" | "B" | "C" | "D" | "E" | "F" | null;
 	opensAt: string;
 	closesAt: string;
 };
 
-type Details = { name: string; course: string; group: "A" | "B" | null; sessions: Session[] };
+type Details = { name: string; course: string; group: "A" | "B" | "C" | "D" | "E" | "F" | null; sessions: Session[] };
 
 type Result =
 	| null
@@ -178,9 +178,7 @@ export function ExamNinForm() {
 			.filter((x) => t < +new Date(x.opensAt))
 			.sort((a, b) => +new Date(a.opensAt) - +new Date(b.opensAt))[0];
 		const groupText = details.group
-			? details.group === "A"
-				? "Morning Batch"
-				: "Afternoon Batch"
+			? `Group ${details.group}`
 			: details.sessions.some((x) => x.group)
 				? "Not yet assigned"
 				: "No batch for this course";
@@ -244,7 +242,7 @@ export function ExamNinForm() {
 										{x.day}
 										<span className="block font-normal text-gray-600">
 											{x.slot}, {x.time}
-											{x.group ? ` (${x.group === "A" ? "Morning Batch" : "Afternoon Batch"})` : ""}
+											{x.group ? ` (Group ${x.group})` : ""}
 										</span>
 									</p>
 								))}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { examLinkFor } from "@/lib/examLinks";
-import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow, type Group } from "@/lib/examTimetable";
 import { recordGateOutcome } from "@/lib/gateMetrics";
 import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
 import { listRegistrations } from "@/lib/registrationStore";
@@ -35,10 +35,11 @@ const to12h = (hhmm: string) => {
 const dayLabel = (iso: string) =>
 	new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
-// Split courses: course_stream 1 = Group A (morning), 2 = Group B (noon).
-const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined => {
+// Split courses: course_stream 1..6 = Group A..F, each with its own window.
+const STREAM_GROUPS: Record<string, Group> = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F" };
+const groupOf = (r: Record<string, unknown>): Group | undefined => {
 	const stream = String(r.course_stream ?? "").trim();
-	return stream === "1" ? "A" : stream === "2" ? "B" : undefined;
+	return STREAM_GROUPS[stream];
 };
 
 // Greeting name: registrations follow NIN-slip order (surname first), so the second name is the
@@ -157,7 +158,7 @@ export async function POST(req: Request) {
 					{ status: 409 },
 				);
 			}
-			// The open session says which group is writing now (Group A morning, Group B noon).
+			// The open session says which group is writing now.
 			return respond({ ok: true, code: "entered", url: examLinkFor(course, access.entry.group) });
 		}
 

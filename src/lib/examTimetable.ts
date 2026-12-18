@@ -8,6 +8,7 @@ import { ALL_COURSES, LEGACY_COURSES } from "@/lib/constants";
 
 export type Course = (typeof ALL_COURSES)[number];
 export type Slot = "morning" | "noon";
+export type Group = "A" | "B" | "C" | "D" | "E" | "F";
 
 const UTC_OFFSET = "+01:00";
 
@@ -21,8 +22,8 @@ export type TimetableEntry = {
 	date: string;
 	slot: Slot;
 	courses: readonly Course[];
-	/** Set when a course is split across two slots (Group A = morning, Group B = noon). */
-	group?: "A" | "B";
+	/** Set when a course is split across groups, each with its own window. */
+	group?: Group;
 	/** Optional override of the slot's default times (HH:MM, 24-hour) for this entry only. */
 	start?: string;
 	end?: string;
@@ -34,8 +35,13 @@ export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">
 }
 
 export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
-	{ date: "2026-12-18", slot: "morning", start: "11:20", end: "13:00", group: "A", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "noon", start: "14:00", end: "16:00", group: "B", courses: ["Graphic Design"] },
+	// Graphic Design, 2026-12-18: six narrow groups instead of two, one per course_stream value.
+	{ date: "2026-12-18", slot: "morning", start: "11:30", end: "12:00", group: "A", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "morning", start: "12:10", end: "12:40", group: "B", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", start: "13:00", end: "13:30", group: "C", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", start: "13:40", end: "14:10", group: "D", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", start: "14:20", end: "14:50", group: "E", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", start: "15:00", end: "15:30", group: "F", courses: ["Graphic Design"] },
 	{ date: "2026-12-21", slot: "morning", group: "A", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-21", slot: "noon", group: "B", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-22", slot: "morning", courses: ["Data Analysis"] },
@@ -100,7 +106,7 @@ export type ExamAccess =
  */
 export function getExamAccess(
 	rawCourse: string | null | undefined,
-	opts: { group?: "A" | "B"; now?: Date } = {},
+	opts: { group?: Group; now?: Date } = {},
 ): ExamAccess {
 	const course = resolveCourse(rawCourse);
 	if (!course) return { state: "unknown_course" };
