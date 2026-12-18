@@ -133,7 +133,7 @@ async function main() {
 		console.log(
 			"Usage: npm run db:seed-r2 -- [--file <path>] [--dry-run|--apply]\n" +
 				"Reads the configured registrations CSV object from R2, or a local CSV with --file, and upserts rows by id.\n" +
-				"Uses PostgreSQL COPY and a temporary staging table.\n" +
+				"Uses PostgreSQL COPY and a temporary staging table; stale rows with conflicting unique keys are removed first.\n" +
 				"Dry-run is the default; --apply commits the import.",
 		);
 		return;
@@ -257,8 +257,79 @@ async function main() {
 		);
 
 		console.log(
-			"Bulk upload complete; merging staged registrations.",
+			"Bulk upload complete; removing stale conflicting registrations.",
 		);
+
+		await client.query(`
+			CREATE INDEX registrations_seed_stage_nin_idx
+			ON registrations_seed_stage (nin)
+			WHERE nin IS NOT NULL AND btrim(nin) <> '';
+			CREATE INDEX registrations_seed_stage_email_idx
+			ON registrations_seed_stage (lower(btrim(email)))
+			WHERE email IS NOT NULL AND btrim(email) <> '';
+			CREATE INDEX registrations_seed_stage_phone_idx
+			ON registrations_seed_stage ((
+				CASE
+					WHEN regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE '234%'
+						THEN '0' || substr(regexp_replace(phone_number, '[^0-9]', '', 'g'), 4)
+					ELSE regexp_replace(phone_number, '[^0-9]', '', 'g')
+				END
+			))
+			WHERE phone_number IS NOT NULL AND btrim(phone_number) <> '';
+			CREATE INDEX registrations_seed_stage_bank_account_idx
+			ON registrations_seed_stage (lower(btrim(bank_name)), btrim(account_number))
+			WHERE bank_name IS NOT NULL AND account_number IS NOT NULL
+				AND btrim(bank_name) <> '' AND btrim(account_number) <> '';
+		`);
+
+		const removeConflictStatements = [
+			`DELETE FROM registrations existing
+			 USING registrations_seed_stage staged
+			 WHERE existing.id <> staged.id
+				AND staged.nin IS NOT NULL
+				AND btrim(staged.nin) <> ''
+				AND existing.nin = staged.nin`,
+			`DELETE FROM registrations existing
+			 USING registrations_seed_stage staged
+			 WHERE existing.id <> staged.id
+				AND staged.email IS NOT NULL
+				AND btrim(staged.email) <> ''
+				AND lower(btrim(existing.email)) = lower(btrim(staged.email))`,
+			`DELETE FROM registrations existing
+			 USING registrations_seed_stage staged
+			 WHERE existing.id <> staged.id
+				AND staged.phone_number IS NOT NULL
+				AND btrim(staged.phone_number) <> ''
+				AND (
+					CASE
+						WHEN regexp_replace(existing.phone_number, '[^0-9]', '', 'g') LIKE '234%'
+							THEN '0' || substr(regexp_replace(existing.phone_number, '[^0-9]', '', 'g'), 4)
+						ELSE regexp_replace(existing.phone_number, '[^0-9]', '', 'g')
+					END
+				) = (
+					CASE
+						WHEN regexp_replace(staged.phone_number, '[^0-9]', '', 'g') LIKE '234%'
+							THEN '0' || substr(regexp_replace(staged.phone_number, '[^0-9]', '', 'g'), 4)
+						ELSE regexp_replace(staged.phone_number, '[^0-9]', '', 'g')
+					END
+				)`,
+			`DELETE FROM registrations existing
+			 USING registrations_seed_stage staged
+			 WHERE existing.id <> staged.id
+				AND staged.bank_name IS NOT NULL
+				AND staged.account_number IS NOT NULL
+				AND btrim(staged.bank_name) <> ''
+				AND btrim(staged.account_number) <> ''
+				AND lower(btrim(existing.bank_name)) = lower(btrim(staged.bank_name))
+				AND btrim(existing.account_number) = btrim(staged.account_number)`,
+		];
+
+		let removed = 0;
+		for (const statement of removeConflictStatements) {
+			const conflicts = await client.query(statement);
+			removed += conflicts.rowCount ?? 0;
+		}
+		console.log(`Found ${removed} stale conflicting registrations to remove.`);
 
 		const mergeStatement = `
 			WITH upserted AS (
@@ -285,14 +356,14 @@ async function main() {
 			transactionOpen = false;
 
 			console.log(
-				`Seeded ${rows.length} registrations from ${source} (${created} inserted, ${updated} updated).`,
+				`Seeded ${rows.length} registrations from ${source} (${created} inserted, ${updated} updated, ${removed} stale conflicts removed).`,
 			);
 		} else {
 			await client.query("ROLLBACK");
 			transactionOpen = false;
 
 			console.log(
-				`Dry run succeeded for ${rows.length} registrations from ${source} (${created} would be inserted, ${updated} would be updated). No database changes were made.`,
+				`Dry run succeeded for ${rows.length} registrations from ${source} (${created} would be inserted, ${updated} would be updated, ${removed} stale conflicts would be removed). No database changes were made.`,
 			);
 
 			console.log("Run with --apply to commit these changes.");

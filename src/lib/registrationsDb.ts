@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+	canonicalCourseName,
 	isSplitCourse,
 	randomClassGroup,
 	randomCourseStream,
@@ -86,6 +87,8 @@ export function normalizeRegistrationRow(
 		base[key as RegistrationCsvHeader] = value == null ? "" : String(value);
 	}
 
+	base.selected_course = canonicalCourseName(base.selected_course);
+
 	if (options.forCreate) {
 		if (!base.id.trim()) base.id = randomUUID();
 		if (!base.created_at.trim()) base.created_at = now;
@@ -93,10 +96,10 @@ export function normalizeRegistrationRow(
 		if (!base.status.trim()) base.status = "pending";
 		if (!base.is_active.trim()) base.is_active = "true";
 		if (!base.email_confirmed.trim()) base.email_confirmed = "false";
-		if (!base.completed_registration.trim()) base.completed_registration = "false";
+		if (!base.completed_registration.trim()) base.completed_registration = "true";
 		if (isSplitCourse(base.selected_course)) {
 			if (!base.course_stream.trim()) {
-				base.course_stream = randomCourseStream();
+				base.course_stream = randomCourseStream(base.selected_course);
 			}
 			if (!base.class_group.trim()) {
 				base.class_group = randomClassGroup();

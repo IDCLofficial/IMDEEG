@@ -329,7 +329,8 @@ function toSnakeRegistration(values: Values) {
 		nok_phone: values.nokPhone || null,
 		nok_nin: values.nokNin || null,
 		nok_relationship: values.nokRelationship || null,
-		completed_registration: "true",
+		status: values.status || "pending",
+		completed_registration: values.completedRegistration === "false" ? "false" : "true",
 	};
 }
 
@@ -353,6 +354,10 @@ export function RegistrationForm({
 	const [step, setStep] = useState(0);
 	const [values, setValues] = useState<Values>(() => {
 		const next: Values = { ...INITIAL };
+		if (isAdminCsv) {
+			next.status = "pending";
+			next.completedRegistration = "true";
+		}
 		for (const [key, value] of Object.entries(initialValues ?? {})) {
 			if (typeof value === "string") next[key] = value;
 		}
@@ -705,6 +710,11 @@ export function RegistrationForm({
 			)
 		: [];
 	const courseOptions = [...allowedCourses, ...legacyCourseOptions];
+	const currentStatus = values.status?.trim() || "pending";
+	const normalizedStatus = ["pending", "verified"].includes(currentStatus.toLowerCase())
+		? currentStatus.toLowerCase()
+		: currentStatus;
+	const customStatus = !["pending", "verified"].includes(normalizedStatus.toLowerCase());
 
 	function next() {
 		const found = validate(values, STEPS[step].fields, {
@@ -1321,6 +1331,39 @@ export function RegistrationForm({
 								inputMode='numeric'
 								maxLength={11}
 							/>
+						</Field>
+					</div>
+				</fieldset>
+			)}
+
+			{isAdminCsv && step === 2 && (
+				<fieldset>
+					<legend>Admin fields</legend>
+					<div className='row'>
+						<Field
+							name='status'
+							label='NIN verification status'
+							hint='Marking a registration verified locks public editing.'
+						>
+							<select
+								{...bind("status")}
+								value={normalizedStatus}
+							>
+								<option value='pending'>Pending</option>
+								<option value='verified'>Verified</option>
+								{customStatus && (
+									<option value={normalizedStatus}>{normalizedStatus}</option>
+								)}
+							</select>
+						</Field>
+						<Field
+							name='completedRegistration'
+							label='Registration completion'
+						>
+							<select {...bind("completedRegistration")}>
+								<option value='true'>Completed</option>
+								<option value='false'>Not completed</option>
+							</select>
 						</Field>
 					</div>
 				</fieldset>

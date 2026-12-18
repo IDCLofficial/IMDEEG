@@ -75,12 +75,12 @@ function normalizeCourseName(courseName: string): string {
     return 'Computer Appreciation';
   }
   
-  // Graphics Design - consolidate all graphics variations
+  // Graphic Design - consolidate all graphics variations
   if (normalized.includes('graphics') || 
       normalized.includes('graphic design') ||
       normalized.includes('graphics design') ||
       normalized.includes('product design')) {
-    return 'Graphics Design';
+    return 'Graphic Design';
   }
   
   // Video & Photo Editing - consolidate all video/photo variations

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { examGroupForCourseStream } from "@/lib/courseStreams";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import { examNinKey } from "@/lib/redisRegistrationSync";
@@ -23,11 +24,10 @@ const to12h = (hhmm: string) => {
 const dayLabel = (iso: string) =>
 	new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
-// Split courses: course_stream 1 = Group A (morning), 2 = Group B (noon).
-const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined => {
-	const stream = String(r.course_stream ?? "").trim();
-	return stream === "1" ? "A" : stream === "2" ? "B" : undefined;
-};
+// Split courses share the morning/noon exam groups: lower-numbered streams write in
+// Group A, higher-numbered streams write in Group B.
+const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined =>
+	examGroupForCourseStream(r.selected_course, r.course_stream);
 
 // Greeting name: registrations follow NIN-slip order (surname first), so the second name is the
 // given name. A single-name registration uses that name.

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { canonicalCourseName } from '../src/lib/courseStreams.ts';
 import { withCsvMutation } from '../src/lib/csv.ts';
 import { readRegistrationsCsv, REGISTRATIONS_CSV_KEY } from '../src/lib/registrationsCsv.ts';
 const ROOT = process.cwd();
@@ -18,7 +19,15 @@ const CANONICAL = [
 	"has_disability","disability_type","bank_name","account_number","highest_qualification","course_of_study","institution","digital_skills","nok_name","nok_phone",
 	"nok_nin","nok_relationship","status","is_active","email_confirmed","completed_registration","created_at","updated_at","cohort5_next_steps_email_sent_at",
 ];
-const SPLIT = new Set(["Graphic Design", "Video & Photo Editing"]);
+const SPLIT_STREAMS = new Map([
+	["Graphic Design", 6],
+	["Graphics Design", 6],
+	["Video & Photo Editing", 4],
+	["Data Analysis", 3],
+	["Computer Appreciation", 3],
+	["AI Content Creation", 2],
+]);
+const SPLIT = new Set(SPLIT_STREAMS.keys());
 const VALID_AGES = new Set(["15-19","20-24","25-29","30-34","35-39","40-44","45 and above"]);
 
 function parseCsv(text) {
@@ -79,12 +88,12 @@ function normGender(v) {
 }
 function normCourse(v) {
 	const s = clean(v).replace(/\s+/g, ' ').trim();
-	return s || null;
+	return s ? canonicalCourseName(s) : null;
 }
 function normCenter(v) {
 	return clean(v).replace(/\s+/g, ' ').trim() || null;
 }
-function pickStream() { return Math.random() < 0.5 ? '1' : '2'; }
+function pickStream(course) { const count = SPLIT_STREAMS.get(course) || 2; return String(1 + Math.floor(Math.random() * count)); }
 function pickGroup() { return ['A', 'B', 'C'][Math.floor(Math.random() * 3)]; }
 function normDate(v) {
 	const s = clean(v); if (!s) return null;
@@ -146,14 +155,14 @@ function mapRow(src) {
 	out.status = 'pending';
 	out.is_active = true;
 	out.email_confirmed = false;
-	out.completed_registration = false;
+	out.completed_registration = true;
 	const ts = normDate(src['Timestamp']);
 	out.created_at = ts || new Date().toISOString();
 	out.updated_at = out.created_at;
 	out.cohort5_next_steps_email_sent_at = null;
 
 	const course = out.selected_course || '';
-	if (SPLIT.has(course)) { out.course_stream = pickStream(); out.class_group = pickGroup(); }
+	if (SPLIT.has(course)) { out.course_stream = pickStream(course); out.class_group = pickGroup(); }
 	return out;
 }
 

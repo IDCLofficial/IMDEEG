@@ -57,6 +57,10 @@ function toFormValues(record: Registration): Partial<RegistrationFormValues> {
 		nokPhone: record.nok_phone ?? "",
 		nokNin: record.nok_nin ?? "",
 		nokRelationship: record.nok_relationship ?? "",
+		status: record.status ?? "pending",
+		completedRegistration: ["true", "1", "yes"].includes(
+			(record.completed_registration ?? "").trim().toLowerCase(),
+		) ? "true" : "false",
 	};
 }
 
@@ -400,7 +404,7 @@ export default function AdminWorkspace() {
 				<div className="border-b px-4 py-3">
 					<h2 className="font-semibold">Registrations by course</h2>
 					<p className="mt-1 text-sm text-slate-600">
-						Graphic Design and Video & Photo Editing are split by stream. Select a course to see its registrants in the table below.
+						Graphic Design, Video & Photo Editing, Data Analysis, Computer Appreciation, and AI Content Creation are split by stream. Select a course to see its registrants in the table below.
 					</p>
 				</div>
 				<div className="overflow-x-auto">

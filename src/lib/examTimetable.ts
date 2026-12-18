@@ -21,7 +21,7 @@ export type TimetableEntry = {
 	date: string;
 	slot: Slot;
 	courses: readonly Course[];
-	/** Set when a course is split across two slots (Group A = morning, Group B = noon). */
+	/** Set when a course is split across morning/noon groups; lower-numbered streams use A and higher-numbered streams use B. */
 	group?: "A" | "B";
 	/** Optional override of the slot's default times (HH:MM, 24-hour) for this entry only. */
 	start?: string;

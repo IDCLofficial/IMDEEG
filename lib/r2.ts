@@ -355,14 +355,70 @@ export async function getCsvObjectVersion(key: string): Promise<string> {
   return response.ETag;
 }
 
-export async function readCsvObject(key: string): Promise<string> {
-  const response = await getR2Client().send(
-    new GetObjectCommand({ Bucket: getCsvBucket(), Key: key }),
-  );
-  if (!response.Body) {
-    throw new Error(`R2 object ${key} has no body.`);
+const CSV_READ_CHUNK_SIZE = 4 * 1024 * 1024;
+const CSV_READ_ATTEMPTS = 3;
+
+async function readLargeObject(client: S3Client, bucket: string, key: string): Promise<string> {
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= CSV_READ_ATTEMPTS; attempt += 1) {
+    try {
+      const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      const size = head.ContentLength;
+      if (size == null) {
+        throw new Error(`R2 object ${key} has no content length.`);
+      }
+      if (size === 0) return "";
+
+      const etag = head.ETag;
+      const chunks: Buffer[] = [];
+      let offset = 0;
+
+      while (offset < size) {
+        const end = Math.min(offset + CSV_READ_CHUNK_SIZE, size) - 1;
+        const response = await client.send(
+          new GetObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Range: `bytes=${offset}-${end}`,
+            ...(etag ? { IfMatch: etag } : {}),
+          }),
+        );
+        if (!response.Body) {
+          throw new Error(`R2 object ${key} has no body.`);
+        }
+
+        const bytes = Buffer.from(await response.Body.transformToByteArray());
+        const expectedLength = end - offset + 1;
+        if (bytes.length !== expectedLength) {
+          throw new Error(
+            `R2 object ${key} chunk ${offset}-${end} returned ${bytes.length} bytes; expected ${expectedLength}.`,
+          );
+        }
+
+        chunks.push(bytes);
+        offset = end + 1;
+      }
+
+      const verify = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      if (etag && verify.ETag !== etag) {
+        throw new Error(`R2 object ${key} changed during read; retrying.`);
+      }
+
+      return Buffer.concat(chunks).toString("utf8");
+    } catch (error) {
+      lastError = error;
+      if (attempt < CSV_READ_ATTEMPTS) continue;
+    }
   }
-  return response.Body.transformToString();
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(`Could not read R2 object ${key}.`);
+}
+
+export async function readCsvObject(key: string): Promise<string> {
+  return readLargeObject(getR2Client(), getCsvBucket(), key);
 }
 
 export async function writeCsvObject(
