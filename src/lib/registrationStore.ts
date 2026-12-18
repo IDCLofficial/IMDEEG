@@ -416,6 +416,10 @@ async function dbList(opts: {
 		if (key === "email") where.push(`LOWER(BTRIM(email)) = LOWER(BTRIM($${values.length}))`);
 		else if (key === "phone_number") where.push(`regexp_replace(phone_number, '[^0-9]', '', 'g') = regexp_replace($${values.length}, '[^0-9]', '', 'g')`);
 		else if (key === "selected_course") where.push(`LOWER(BTRIM(selected_course)) = LOWER(BTRIM($${values.length}))`);
+		// `nin` is `character(11)`, not `text` — casting the column (the generic branch below)
+		// stops Postgres from using the unique index on it, forcing a full table scan on every
+		// lookup. Casting the parameter instead keeps the comparison on the indexed type.
+		else if (key === "nin") where.push(`"nin" = $${values.length}::character(11)`);
 		else where.push(`"${key}"::text = $${values.length}`);
 	}
 	const search = opts.search?.trim();
