@@ -21,12 +21,28 @@ export type TimetableEntry = {
 	date: string;
 	slot: Slot;
 	courses: readonly Course[];
-	/** Set when a course is split across morning/noon groups; lower-numbered streams use A and higher-numbered streams use B. */
-	group?: "A" | "B";
+	/** Batch key matching registrations.course_stream (Graphic Design "1"-"6", Video & Photo Editing "1"/"2"). */
+	stream?: string;
 	/** Optional override of the slot's default times (HH:MM, 24-hour) for this entry only. */
 	start?: string;
 	end?: string;
 };
+
+/** Graphic Design course_stream "1"-"6" → batch letter "A"-"F". */
+const GD_BATCH_LETTERS: Record<string, string> = {
+	"1": "A",
+	"2": "B",
+	"3": "C",
+	"4": "D",
+	"5": "E",
+	"6": "F",
+};
+
+/** Student-facing label for a candidate's assigned batch. */
+export function batchLabel(course: Course, stream: string): string {
+	if (course !== "Graphic Design") return stream === "2" ? "Afternoon Batch" : "Morning Batch";
+	return `Batch ${GD_BATCH_LETTERS[stream] ?? stream.toUpperCase()}`;
+}
 
 /** Start and end time for an entry: its own override, else the slot default. */
 export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">) {
@@ -34,10 +50,14 @@ export function entryTimes(entry: Pick<TimetableEntry, "slot" | "start" | "end">
 }
 
 export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
-	{ date: "2026-12-18", slot: "morning", start: "11:20", end: "13:00", group: "A", courses: ["Graphic Design"] },
-	{ date: "2026-12-18", slot: "noon", start: "14:00", end: "16:00", group: "B", courses: ["Graphic Design"] },
-	{ date: "2026-12-21", slot: "morning", group: "A", courses: ["Video & Photo Editing"] },
-	{ date: "2026-12-21", slot: "noon", group: "B", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-18", slot: "morning", stream: "1", start: "11:30", end: "12:00", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "morning", stream: "2", start: "12:10", end: "12:40", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "morning", stream: "3", start: "12:50", end: "13:20", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", stream: "4", start: "13:30", end: "14:00", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", stream: "5", start: "14:10", end: "14:40", courses: ["Graphic Design"] },
+	{ date: "2026-12-18", slot: "noon", stream: "6", start: "14:50", end: "15:20", courses: ["Graphic Design"] },
+	{ date: "2026-12-21", slot: "morning", stream: "1", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "noon", stream: "2", courses: ["Video & Photo Editing"] },
 	{ date: "2026-12-22", slot: "morning", courses: ["Data Analysis"] },
 	{ date: "2026-12-22", slot: "noon", courses: ["Computer Appreciation"] },
 	{ date: "2026-12-23", slot: "morning", courses: ["AI Content Creation", "AI Prompt Engineering"] },
@@ -75,7 +95,7 @@ export function resolveCourse(raw: string | null | undefined): Course | null {
 	return exact ?? COURSE_ALIASES[key] ?? COURSE_ALIASES[key.replace(/\s/g, "")] ?? null;
 }
 
-/** Timetable entries for a course (two for split courses). */
+/** Timetable entries for a course (batched courses have one per stream). */
 export function entriesForCourse(course: Course) {
 	return EXAM_TIMETABLE.filter((e) => e.courses.includes(course));
 }
@@ -96,23 +116,24 @@ export type ExamAccess =
 
 /**
  * Whether a course's exam is open right now.
- * For split courses pass the candidate's batch group; without it, any slot of the course counts.
+ * For batched courses pass the candidate's stream; without it, any entry of the course counts.
  */
 export function getExamAccess(
 	rawCourse: string | null | undefined,
-	opts: { group?: "A" | "B"; now?: Date } = {},
+	opts: { stream?: string; now?: Date } = {},
 ): ExamAccess {
 	const course = resolveCourse(rawCourse);
 	if (!course) return { state: "unknown_course" };
 
 	const now = opts.now ?? new Date();
-	const entries = entriesForCourse(course).filter((e) => !opts.group || !e.group || e.group === opts.group);
+	const entries = entriesForCourse(course).filter((e) => !opts.stream || !e.stream || e.stream === opts.stream);
 
 	let next: { entry: TimetableEntry; opensAt: Date } | null = null;
 	for (const entry of entries) {
 		const { opensAt, closesAt } = slotWindow(entry);
-		if (now >= opensAt && now < closesAt) return { state: "open", entry, closesAt };
-		if (now < opensAt && (!next || opensAt < next.opensAt)) next = { entry, opensAt };
+		// Lenient: once a candidate's window has opened, keep letting them in — it never auto-closes.
+		if (now >= opensAt) return { state: "open", entry, closesAt };
+		if (!next || opensAt < next.opensAt) next = { entry, opensAt };
 	}
 	return next ? { state: "not_yet", ...next } : { state: "closed" };
 }

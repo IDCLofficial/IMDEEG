@@ -1,18 +1,29 @@
 import { NextResponse } from "next/server";
 import { examGroupForCourseStream } from "@/lib/courseStreams";
 import { examLinkFor } from "@/lib/examLinks";
-import { SLOTS, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
-import { examNinKey } from "@/lib/redisRegistrationSync";
+import { SLOTS, batchLabel, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
+import { recordGateOutcome } from "@/lib/gateMetrics";
+import { EXAM_NIN_TTL_MS, EXAM_VERIFY_CACHE_NAMESPACE, examNinKey } from "@/lib/redisRegistrationSync";
 import { listRegistrations } from "@/lib/registrationStore";
-import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache } from "@/lib/sharedRedis";
+import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Once a candidate is verified their record barely changes, so it's cached for a while.
-// Nothing is cached for anyone not (yet) verified, so a later verification shows up right away.
-const VERIFIED_CACHE_NAMESPACE = "exam-verify-candidate";
+// Every response goes through here so /monitor can see live request counts without the
+// gate's own logic having to remember to record them at each return site.
+function respond(body: { ok: boolean; code: string; [key: string]: unknown }, init?: ResponseInit) {
+	recordGateOutcome(body.code, body.ok);
+	return NextResponse.json(body, init);
+}
+
+// Once a candidate is verified their record barely changes, so that outcome is cached for a
+// while. A "not verified" outcome is cached too, but only briefly — long enough to absorb a
+// burst of repeat checks (e.g. everyone refreshing at once) without each one hitting the
+// database, but short enough that a verification which just happened still shows up fast.
 const VERIFIED_CACHE_TTL_MS = 10 * 60_000;
+const NOT_VERIFIED_CACHE_TTL_MS = 20_000;
+type CachedOutcome = { verified: true; candidate: Record<string, unknown> } | { verified: false };
 
 // A NIN is verified when the registration's `status` is "verified" ("pending" otherwise).
 const isVerified = (r: Record<string, unknown>) => String(r.status ?? "").trim().toLowerCase() === "verified";
@@ -41,13 +52,15 @@ export async function POST(req: Request) {
 	try {
 		body = await req.json();
 	} catch {
-		return NextResponse.json({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
+		return respond({ ok: false, code: "invalid", message: "Invalid request." }, { status: 400 });
 	}
 	const input = (body ?? {}) as { nin?: unknown; action?: unknown };
 
-	const nin = String(input.nin ?? "").trim();
+	// Strip spaces/dashes and restore a dropped leading zero — the usual ways an 11-digit NIN arrives short.
+	const digits = String(input.nin ?? "").replace(/\D/g, "");
+	const nin = /^\d{10}$/.test(digits) ? `0${digits}` : digits;
 	if (!/^\d{11}$/.test(nin)) {
-		return NextResponse.json(
+		return respond(
 			{ ok: false, code: "invalid", message: "Your NIN must be exactly 11 digits." },
 			{ status: 422 },
 		);
@@ -58,92 +71,131 @@ export async function POST(req: Request) {
 
 		// Bulk mirror, refreshed by the cron sync job: covers the "everyone checks for the
 		// first time at once" rush. A miss here just means "ask the database", never "not
-		// registered" — the mirror only ever short-circuits on a hit.
+		// registered". An unverified mirror entry is never trusted either — it only reflects
+		// the last sync, so it can lag behind a verification that just happened; only a
+		// *verified* mirror hit short-circuits the database.
 		try {
 			const mirrored = await getSharedRedisValue(examNinKey(nin));
-			if (typeof mirrored === "string") candidate = JSON.parse(mirrored) as Record<string, unknown>;
+			if (typeof mirrored === "string") {
+				const parsed = JSON.parse(mirrored) as Record<string, unknown>;
+				if (isVerified(parsed)) candidate = parsed;
+			}
 		} catch (error) {
 			console.error("Exam-NIN bulk mirror lookup failed; falling back to the database:", error);
 		}
 
 		if (!candidate) {
-			const cached = await getSharedJsonCache<Record<string, unknown>>(VERIFIED_CACHE_NAMESPACE, nin);
-			if (cached.hit) {
-				candidate = cached.value;
+			const cached = await getSharedJsonCache<CachedOutcome>(EXAM_VERIFY_CACHE_NAMESPACE, nin);
+			if (cached.hit && !cached.value.verified) {
+				return respond({ ok: false, code: "not_verified" });
+			}
+			if (cached.hit && cached.value.verified) {
+				candidate = cached.value.candidate;
 			} else {
 				// Same lookup as GET /api/registrations/csv?nin=... — one simple call, nothing bespoke.
-				const { data } = await listRegistrations({ limit: 1, offset: 0, sort: "created_at", filters: { nin } });
+				const lookup = async (key: string) =>
+					(await listRegistrations({ limit: 1, offset: 0, sort: "created_at", filters: { nin: key } })).data;
+				let data = await lookup(nin);
+				// Some registrations lost their leading zero on import — retry without it.
+				if (data.length === 0 && nin.startsWith("0")) data = await lookup(nin.slice(1));
 
 				// Only outcomes and the candidate's own exam details are returned, never raw records.
 				if (data.length === 0) {
-					return NextResponse.json({ ok: false, code: "not_registered" });
+					return respond({ ok: false, code: "not_registered" });
 				}
-				// The NIN must be on the list AND verified to go any further.
+				// The NIN must be on the list AND verified to go any further. This is always a
+				// fresh database read, so it reflects a verification that just happened even if
+				// the bulk mirror hasn't been resynced yet.
 				if (!isVerified(data[0])) {
-					return NextResponse.json({ ok: false, code: "not_verified" });
+					// Cached only briefly: absorbs a burst of repeat checks from the same NIN
+					// without hammering the database, but a verification shows up again in
+					// well under a minute instead of being hidden for the full 10-minute TTL.
+					await setSharedJsonCache(EXAM_VERIFY_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
+					return respond({ ok: false, code: "not_verified" });
 				}
 				candidate = data[0];
-				await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, candidate, VERIFIED_CACHE_TTL_MS);
+				await setSharedJsonCache(
+					EXAM_VERIFY_CACHE_NAMESPACE,
+					nin,
+					{ verified: true, candidate },
+					VERIFIED_CACHE_TTL_MS,
+				);
+				// The database just confirmed "verified" — refresh the bulk mirror too, so the
+				// next person with this NIN gets the fast path instead of hitting a stale miss.
+				try {
+					await setSharedRedisValue(
+						examNinKey(nin),
+						JSON.stringify({
+							full_name: String(candidate.full_name ?? ""),
+							status: String(candidate.status ?? ""),
+							selected_course: String(candidate.selected_course ?? ""),
+							course_stream: String(candidate.course_stream ?? ""),
+						}),
+						EXAM_NIN_TTL_MS,
+					);
+				} catch (error) {
+					console.error("Could not refresh exam-NIN bulk mirror entry:", error);
+				}
 			}
-		}
-
-		// The bulk mirror holds every candidate regardless of status, so this is re-checked
-		// here even though the per-request cache and the database path already guarantee it.
-		if (!isVerified(candidate)) {
-			return NextResponse.json({ ok: false, code: "not_verified" });
 		}
 
 		const course = resolveCourse(String(candidate.selected_course ?? ""));
 		if (!course) {
-			return NextResponse.json({
+			return respond({
 				ok: false,
 				code: "unknown_course",
 				message: "We could not find a timetable for your course. Please contact the SkillUp Imo support team.",
 			});
 		}
 
-		// Groups only apply to courses the timetable splits (Graphic Design, Video & Photo Editing).
-		const isSplitCourse = entriesForCourse(course).some((e) => e.group);
-		const group = isSplitCourse ? groupOf(candidate) : undefined;
+		// Streams only apply to courses the timetable batches (Graphic Design, Video & Photo Editing).
+		const isBatchedCourse = entriesForCourse(course).some((e) => e.stream);
+		const stream = isBatchedCourse ? String(candidate.course_stream ?? "").trim() || undefined : undefined;
 		const now = new Date();
-		const access = getExamAccess(course, { group, now });
+		const access = getExamAccess(course, { stream, now });
 
 		// Action "enter": release the exam link, only if this candidate's exam is open right now.
 		if (input.action === "enter") {
 			if (access.state !== "open") {
-				return NextResponse.json(
+				return respond(
 					{ ok: false, code: "not_open", message: "Your exam is not open right now." },
 					{ status: 409 },
 				);
 			}
-			// The open session says which group is writing now (Group A morning, Group B noon).
-			return NextResponse.json({ ok: true, code: "entered", url: examLinkFor(course, access.entry.group) });
+			return respond({ ok: true, code: "entered", url: examLinkFor(course, access.entry.stream) });
 		}
 
-		// Action "check": show the candidate their course, group and exam time.
+		// Action "check": show the candidate their course, batch and exam time.
 		const sessions = entriesForCourse(course)
-			.filter((e) => !group || !e.group || e.group === group)
+			.filter((e) => !stream || !e.stream || e.stream === stream)
 			.map((e) => {
 				const { opensAt, closesAt } = slotWindow(e);
 				return {
 					day: dayLabel(e.date),
 					slot: SLOTS[e.slot].label,
 					time: `${to12h(entryTimes(e).start)} to ${to12h(entryTimes(e).end)}`,
-					group: e.group ?? null,
+					stream: e.stream ?? null,
+					batch: e.stream ? batchLabel(course, e.stream) : null,
 					opensAt: opensAt.toISOString(),
 					closesAt: closesAt.toISOString(),
 				};
 			});
 
-		return NextResponse.json({
+		return respond({
 			ok: true,
 			code: "details",
 			serverNow: now.toISOString(),
-			details: { name: displayName(candidate.full_name), course, group: group ?? null, sessions },
+			details: {
+				name: displayName(candidate.full_name),
+				course,
+				stream: stream ?? null,
+				batch: stream ? batchLabel(course, stream) : null,
+				sessions,
+			},
 		});
 	} catch (error) {
 		console.error("Pre-admission exam NIN check failed:", error);
-		return NextResponse.json(
+		return respond(
 			{ ok: false, code: "unavailable", message: "We couldn't check your NIN right now. Please try again shortly." },
 			{ status: 503 },
 		);

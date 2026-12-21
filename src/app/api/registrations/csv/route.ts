@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkApiGetRateLimit } from "@/lib/apiGetRateLimit";
+import { recordCsvNinOutcome } from "@/lib/csvNinMetrics";
 import {
 	createRegistration,
 	isCsvSource,
@@ -14,6 +15,24 @@ import {
 	parsePagination,
 	setCachedRegistrationList,
 } from "@/lib/csvApi";
+
+const RESPONSE_CACHE_TTL_MS = 30_000; // 30 seconds
+const RESPONSE_CACHE_MAX = 100;
+
+const responseCache = new Map<
+	string,
+	{
+		at: number;
+		body: {
+			ok: boolean;
+			source: string;
+			total: number;
+			limit: number;
+			offset: number;
+			data: unknown[];
+		};
+	}
+>();
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,14 +53,27 @@ function getFilters(searchParams: URLSearchParams): Record<string, string> {
 }
 
 export async function GET(req: Request) {
+	const url = new URL(req.url);
+	// /monitor tracks only the single-NIN lookups the exam portal makes at entry, not admin
+	// listing/export calls, which never pass a nin.
+	const ninRequested = Boolean(url.searchParams.get("nin")?.trim());
+
 	const rateLimitResponse = await checkApiGetRateLimit(req);
-	if (rateLimitResponse) return rateLimitResponse;
+	if (rateLimitResponse) {
+		if (ninRequested) recordCsvNinOutcome("rate_limited", false);
+		return rateLimitResponse;
+	}
 
 	try {
-		const url = new URL(req.url);
-		const cached = getCachedRegistrationList(url.search);
-		if (cached) {
-			return NextResponse.json(cached, { headers: { "X-Registrations-Cache": "HIT" } });
+		const cacheKey = url.search;
+		const now = Date.now();
+		const cached = responseCache.get(cacheKey);
+		if (cached && now - cached.at < RESPONSE_CACHE_TTL_MS) {
+			if (ninRequested) {
+				const cachedTotal = (cached.body as { total?: number })?.total ?? 0;
+				recordCsvNinOutcome(cachedTotal > 0 ? "found" : "not_found", true);
+			}
+			return NextResponse.json(cached.body, { headers: { "X-Registrations-Cache": "HIT" } });
 		}
 		const { searchParams } = url;
 		const { limit, offset } = parsePagination(searchParams);
@@ -50,9 +82,15 @@ export async function GET(req: Request) {
 		const search = searchParams.get("q")?.trim() || "";
 		const { total, data } = await listRegistrations({ limit, offset, sort, filters, search });
 		const body = { ok: true, source: isCsvSource() ? "csv" : "db", total, limit, offset, data };
-		setCachedRegistrationList(url.search, body);
+		if (ninRequested) recordCsvNinOutcome(total > 0 ? "found" : "not_found", true);
+		if (responseCache.size >= RESPONSE_CACHE_MAX) {
+			const oldest = responseCache.keys().next().value;
+			if (oldest) responseCache.delete(oldest);
+		}
+		responseCache.set(cacheKey, { at: now, body });
 		return NextResponse.json(body, { headers: { "X-Registrations-Cache": "MISS" } });
 	} catch (error) {
+		if (ninRequested) recordCsvNinOutcome("error", false);
 		return asErrorResponse(error);
 	}
 }

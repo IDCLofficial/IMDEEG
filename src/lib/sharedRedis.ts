@@ -174,6 +174,10 @@ export async function getSharedRedisValue(key: string) {
 	return redisCommand<unknown>(["GET", key]);
 }
 
+export async function setSharedRedisValue(key: string, value: string, ttlMs: number) {
+	await redisCommand(["SET", key, value, "PX", ttlMs]);
+}
+
 export async function getSharedRedisSetMembers(key: string) {
 	const result = await redisCommand<unknown>(["SMEMBERS", key]);
 	if (!Array.isArray(result)) throw new Error(`Redis key ${key} is not a set.`);
@@ -221,6 +225,13 @@ export async function getSharedJsonCache<T>(namespace: string, key: string) {
 		console.error("Could not read shared public-response cache; using local cache:", error);
 		return local;
 	}
+}
+
+export async function deleteSharedJsonCache(namespace: string, key: string) {
+	const cacheKey = localJsonCacheKey(namespace, key);
+	localJsonCache.delete(cacheKey);
+	if (!isSharedRedisConfigured()) return;
+	await redisCommand(["DEL", cacheKey]);
 }
 
 export async function setSharedJsonCache(
@@ -298,6 +309,13 @@ export async function getCachedRegistrationStatus(nin: string) {
 		console.error("Ignoring invalid cached registration status:", error);
 		return localValue;
 	}
+}
+
+export async function deleteCachedRegistrationStatus(nin: string) {
+	const key = privateKey("registration-status:v1", nin);
+	localStatusCache.delete(key);
+	if (!isSharedRedisConfigured()) return;
+	await redisCommand(["DEL", key]);
 }
 
 export async function setCachedRegistrationStatus(

@@ -416,6 +416,10 @@ async function dbList(opts: {
 		if (key === "email") where.push(`LOWER(BTRIM(email)) = LOWER(BTRIM($${values.length}))`);
 		else if (key === "phone_number") where.push(`regexp_replace(phone_number, '[^0-9]', '', 'g') = regexp_replace($${values.length}, '[^0-9]', '', 'g')`);
 		else if (key === "selected_course") where.push(`LOWER(BTRIM(selected_course)) = LOWER(BTRIM($${values.length}))`);
+		// `nin` is `character(11)`, not `text` — casting the column (the generic branch below)
+		// stops Postgres from using the unique index on it, forcing a full table scan on every
+		// lookup. Casting the parameter instead keeps the comparison on the indexed type.
+		else if (key === "nin") where.push(`"nin" = $${values.length}::character(11)`);
 		else where.push(`"${key}"::text = $${values.length}`);
 	}
 	const search = opts.search?.trim();
@@ -767,14 +771,26 @@ export async function getRegistrationById(id: string) {
 export async function getRegistrationCourseCounts() {
 	return isCsvSource() ? csvCourseCounts() : dbCourseCounts();
 }
+async function invalidateRegistrationExamCaches(nins: Array<string | null | undefined>) {
+	const { invalidateExamCachesForNins } = await import("./redisRegistrationSync");
+	await invalidateExamCachesForNins(nins);
+}
+
 export async function createRegistration(input: RegistrationCreateInput) {
-	return isCsvSource() ? csvCreate(input) : dbCreate(input);
+	const created = isCsvSource() ? await csvCreate(input) : await dbCreate(input);
+	await invalidateRegistrationExamCaches([created.nin]);
+	return created;
 }
 export async function updateRegistration(id: string, patch: Record<string, unknown>) {
-	return isCsvSource() ? csvUpdate(id, patch) : dbUpdate(id, patch);
+	const existing = await getRegistrationById(id);
+	const updated = isCsvSource() ? await csvUpdate(id, patch) : await dbUpdate(id, patch);
+	await invalidateRegistrationExamCaches([existing?.nin, updated.nin]);
+	return updated;
 }
 export async function deleteRegistration(id: string) {
-	return isCsvSource() ? csvDelete(id) : dbDelete(id);
+	const deleted = isCsvSource() ? await csvDelete(id) : await dbDelete(id);
+	await invalidateRegistrationExamCaches([deleted.nin]);
+	return deleted;
 }
 export async function lookupRegistration(email?: string | null, phone?: string | null) {
 	return isCsvSource() ? csvLookup(email, phone) : dbLookup(email, phone);
@@ -783,7 +799,16 @@ export async function lookupRegistrationByNin(nin: string) {
 	return isCsvSource() ? csvLookupByNin(nin) : dbLookupByNin(nin);
 }
 export async function importRegistrations(rows: RegistrationCsvRow[], mode: "replace" | "merge") {
-	return isCsvSource() ? csvImportRows(rows, mode) : dbImportRows(rows, mode);
+	const nins = new Set<string>(rows.map((row) => row.nin));
+	if (mode === "replace") {
+		const before = isCsvSource()
+			? (await readRegistrationsCsv()).rows
+			: (await listRegistrations({ limit: Number.MAX_SAFE_INTEGER, offset: 0, sort: "id", filters: {} })).data;
+		for (const row of before) nins.add(row.nin);
+	}
+	const result = isCsvSource() ? await csvImportRows(rows, mode) : await dbImportRows(rows, mode);
+	await invalidateRegistrationExamCaches([...nins]);
+	return result;
 }
 async function csvMarkEmailConfirmedMany(ids: string[]) {
 	if (ids.length === 0) return;
