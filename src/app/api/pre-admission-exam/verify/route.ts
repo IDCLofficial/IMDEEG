@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { examGroupForCourseStream } from "@/lib/courseStreams";
 import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, batchLabel, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import { recordGateOutcome } from "@/lib/gateMetrics";
-import { EXAM_NIN_TTL_MS, EXAM_VERIFY_CACHE_NAMESPACE, examNinKey } from "@/lib/redisRegistrationSync";
+import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
 import { listRegistrations } from "@/lib/registrationStore";
 import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
@@ -21,6 +20,7 @@ function respond(body: { ok: boolean; code: string; [key: string]: unknown }, in
 // while. A "not verified" outcome is cached too, but only briefly — long enough to absorb a
 // burst of repeat checks (e.g. everyone refreshing at once) without each one hitting the
 // database, but short enough that a verification which just happened still shows up fast.
+const VERIFIED_CACHE_NAMESPACE = "exam-verify-candidate";
 const VERIFIED_CACHE_TTL_MS = 10 * 60_000;
 const NOT_VERIFIED_CACHE_TTL_MS = 20_000;
 type CachedOutcome = { verified: true; candidate: Record<string, unknown> } | { verified: false };
@@ -34,11 +34,6 @@ const to12h = (hhmm: string) => {
 };
 const dayLabel = (iso: string) =>
 	new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-
-// Split courses share the morning/noon exam groups: lower-numbered streams write in
-// Group A, higher-numbered streams write in Group B.
-const groupOf = (r: Record<string, unknown>): "A" | "B" | undefined =>
-	examGroupForCourseStream(r.selected_course, r.course_stream);
 
 // Greeting name: registrations follow NIN-slip order (surname first), so the second name is the
 // given name. A single-name registration uses that name.
@@ -85,7 +80,7 @@ export async function POST(req: Request) {
 		}
 
 		if (!candidate) {
-			const cached = await getSharedJsonCache<CachedOutcome>(EXAM_VERIFY_CACHE_NAMESPACE, nin);
+			const cached = await getSharedJsonCache<CachedOutcome>(VERIFIED_CACHE_NAMESPACE, nin);
 			if (cached.hit && !cached.value.verified) {
 				return respond({ ok: false, code: "not_verified" });
 			}
@@ -110,12 +105,12 @@ export async function POST(req: Request) {
 					// Cached only briefly: absorbs a burst of repeat checks from the same NIN
 					// without hammering the database, but a verification shows up again in
 					// well under a minute instead of being hidden for the full 10-minute TTL.
-					await setSharedJsonCache(EXAM_VERIFY_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
+					await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
 					return respond({ ok: false, code: "not_verified" });
 				}
 				candidate = data[0];
 				await setSharedJsonCache(
-					EXAM_VERIFY_CACHE_NAMESPACE,
+					VERIFIED_CACHE_NAMESPACE,
 					nin,
 					{ verified: true, candidate },
 					VERIFIED_CACHE_TTL_MS,
