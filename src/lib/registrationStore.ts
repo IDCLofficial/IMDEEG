@@ -1,6 +1,7 @@
 import { splitCourseCountLabel } from "./courseStreams";
 import { CsvError, withCsvMutation } from "./csv";
 import { DatabaseQueueFullError, getDb } from "./db";
+import { invalidateExamCachesForNins } from "./redisRegistrationSync";
 import {
 	apiRowToDbParams,
 	dbRowToApiRow,
@@ -250,7 +251,7 @@ async function csvCourseCounts() {
 async function csvCreate(input: RegistrationCreateInput) {
 	const candidate = normalizeRegistrationRow(input, { forCreate: true });
 	const result = await withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
-		const { rows } = await readRegistrationsCsv({ mutable: true });
+		const { rows } = await readRegistrationsCsv();
 		const dup = findCsvDuplicate(rows, candidate);
 		if (dup) throwDuplicate(dup);
 		return { rows: [...rows, candidate] };
@@ -262,7 +263,7 @@ async function csvCreate(input: RegistrationCreateInput) {
 async function csvUpdate(id: string, patch: Record<string, unknown>) {
 	let updated: RegistrationCsvRow | null = null;
 	await withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
-		const { rows } = await readRegistrationsCsv({ mutable: true });
+		const { rows } = await readRegistrationsCsv();
 		const index = findRegistrationIndex(rows, id);
 		if (index < 0) {
 			throw new RegistrationStoreError("Registration not found.", 404);
@@ -283,7 +284,7 @@ async function csvUpdate(id: string, patch: Record<string, unknown>) {
 async function csvDelete(id: string) {
 	let deleted: RegistrationCsvRow | null = null;
 	await withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
-		const { rows } = await readRegistrationsCsv({ mutable: true });
+		const { rows } = await readRegistrationsCsv();
 		const index = findRegistrationIndex(rows, id);
 		if (index < 0) throw new RegistrationStoreError("Registration not found.", 404);
 		deleted = rows[index];
@@ -361,7 +362,7 @@ async function csvImportRows(incoming: RegistrationCsvRow[], mode: "replace" | "
 
 function csvMarkEmailConfirmed(id: string) {
 	return withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
-		const { rows } = await readRegistrationsCsv({ mutable: true });
+		const { rows } = await readRegistrationsCsv();
 		const index = findRegistrationIndex(rows, id);
 		if (index < 0) return;
 		if (rows[index].email_confirmed === "true") return;
@@ -375,7 +376,7 @@ function csvMarkCohort5NextStepsSent(ids: string[]) {
 	const set = new Set(ids);
 	const now = new Date().toISOString();
 	return withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
-		const { rows } = await readRegistrationsCsv({ mutable: true });
+		const { rows } = await readRegistrationsCsv();
 		let changed = false;
 		for (let i = 0; i < rows.length; i++) {
 			if (set.has(rows[i].id) && !rows[i].cohort5_next_steps_email_sent_at) {
@@ -771,25 +772,20 @@ export async function getRegistrationById(id: string) {
 export async function getRegistrationCourseCounts() {
 	return isCsvSource() ? csvCourseCounts() : dbCourseCounts();
 }
-async function invalidateRegistrationExamCaches(nins: Array<string | null | undefined>) {
-	const { invalidateExamCachesForNins } = await import("./redisRegistrationSync");
-	await invalidateExamCachesForNins(nins);
-}
-
 export async function createRegistration(input: RegistrationCreateInput) {
 	const created = isCsvSource() ? await csvCreate(input) : await dbCreate(input);
-	await invalidateRegistrationExamCaches([created.nin]);
+	await invalidateExamCachesForNins([created.nin]);
 	return created;
 }
 export async function updateRegistration(id: string, patch: Record<string, unknown>) {
 	const existing = await getRegistrationById(id);
 	const updated = isCsvSource() ? await csvUpdate(id, patch) : await dbUpdate(id, patch);
-	await invalidateRegistrationExamCaches([existing?.nin, updated.nin]);
+	await invalidateExamCachesForNins([existing?.nin, updated.nin]);
 	return updated;
 }
 export async function deleteRegistration(id: string) {
 	const deleted = isCsvSource() ? await csvDelete(id) : await dbDelete(id);
-	await invalidateRegistrationExamCaches([deleted.nin]);
+	await invalidateExamCachesForNins([deleted.nin]);
 	return deleted;
 }
 export async function lookupRegistration(email?: string | null, phone?: string | null) {
@@ -805,16 +801,22 @@ export async function importRegistrations(rows: RegistrationCsvRow[], mode: "rep
 			? (await readRegistrationsCsv()).rows
 			: (await listRegistrations({ limit: Number.MAX_SAFE_INTEGER, offset: 0, sort: "id", filters: {} })).data;
 		for (const row of before) nins.add(row.nin);
+	} else {
+		const incomingIds = new Set(rows.map((row) => row.id));
+		const before = isCsvSource()
+			? (await readRegistrationsCsv()).rows.filter((row) => incomingIds.has(row.id))
+			: (await Promise.all([...incomingIds].map((id) => dbGetById(id)))).filter((row) => row !== null);
+		for (const row of before) nins.add(row.nin);
 	}
 	const result = isCsvSource() ? await csvImportRows(rows, mode) : await dbImportRows(rows, mode);
-	await invalidateRegistrationExamCaches([...nins]);
+	await invalidateExamCachesForNins([...nins]);
 	return result;
 }
 async function csvMarkEmailConfirmedMany(ids: string[]) {
 	if (ids.length === 0) return;
 	const set = new Set(ids);
 	return withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
-		const { rows } = await readRegistrationsCsv({ mutable: true });
+		const { rows } = await readRegistrationsCsv();
 		let changed = false;
 		for (let i = 0; i < rows.length; i++) {
 			if (set.has(rows[i].id) && rows[i].email_confirmed !== "true") {

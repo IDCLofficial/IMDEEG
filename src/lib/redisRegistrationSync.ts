@@ -35,7 +35,10 @@ export const EXAM_VERIFY_CACHE_NAMESPACE = "exam-verify-candidate";
 
 export async function invalidateExamCachesForNins(nins: Array<string | null | undefined>) {
 	try {
-		const unique = [...new Set(nins.map((value) => String(value ?? "").replace(/\D/g, "")).filter((nin) => NIN_RE.test(nin)))];
+		const unique = [...new Set(nins
+			.map((value) => String(value ?? "").replace(/\D/g, ""))
+			.map((digits) => (/^\d{10}$/.test(digits) ? `0${digits}` : digits))
+			.filter((nin) => NIN_RE.test(nin)))];
 		if (unique.length === 0) return;
 		await Promise.all(unique.map(async (nin) => {
 			await deleteSharedJsonCache(EXAM_VERIFY_CACHE_NAMESPACE, nin);
