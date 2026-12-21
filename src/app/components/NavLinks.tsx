@@ -22,6 +22,7 @@ const skillUpMenu = {
 	items: [
 		{ label: "Skill Up registration", href: "/skill-up" },
 		{ label: "Pre-admission exam", href: "/pre-admission-exam" },
+		{ label: "Exam timetable", href: "/timetable" },
 	],
 };
 

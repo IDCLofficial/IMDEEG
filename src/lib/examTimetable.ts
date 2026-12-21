@@ -28,8 +28,8 @@ export type TimetableEntry = {
 	end?: string;
 };
 
-/** Graphic Design course_stream "1"-"6" → batch letter "A"-"F". */
-const GD_BATCH_LETTERS: Record<string, string> = {
+/** Batch number → letter for every batched course (stream "1" → "A", … "6" → "F"). */
+const BATCH_LETTERS: Record<string, string> = {
 	"1": "A",
 	"2": "B",
 	"3": "C",
@@ -39,9 +39,8 @@ const GD_BATCH_LETTERS: Record<string, string> = {
 };
 
 /** Student-facing label for a candidate's assigned batch. */
-export function batchLabel(course: Course, stream: string): string {
-	if (course !== "Graphic Design") return stream === "2" ? "Afternoon Batch" : "Morning Batch";
-	return `Batch ${GD_BATCH_LETTERS[stream] ?? stream.toUpperCase()}`;
+export function batchLabel(_course: Course, stream: string): string {
+	return `Batch ${BATCH_LETTERS[stream] ?? stream.toUpperCase()}`;
 }
 
 /** Start and end time for an entry: its own override, else the slot default. */
@@ -56,11 +55,20 @@ export const EXAM_TIMETABLE: readonly TimetableEntry[] = [
 	{ date: "2026-12-18", slot: "noon", stream: "4", start: "13:30", end: "14:00", courses: ["Graphic Design"] },
 	{ date: "2026-12-18", slot: "noon", stream: "5", start: "14:10", end: "14:40", courses: ["Graphic Design"] },
 	{ date: "2026-12-18", slot: "noon", stream: "6", start: "14:50", end: "15:20", courses: ["Graphic Design"] },
-	{ date: "2026-12-21", slot: "morning", stream: "1", courses: ["Video & Photo Editing"] },
-	{ date: "2026-12-21", slot: "noon", stream: "2", courses: ["Video & Photo Editing"] },
-	{ date: "2026-12-22", slot: "morning", courses: ["Data Analysis"] },
-	{ date: "2026-12-22", slot: "noon", courses: ["Computer Appreciation"] },
-	{ date: "2026-12-23", slot: "morning", courses: ["AI Content Creation", "AI Prompt Engineering"] },
+	{ date: "2026-12-21", slot: "morning", stream: "1", start: "10:00", end: "10:30", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "morning", stream: "2", start: "10:40", end: "11:10", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "morning", stream: "3", start: "11:20", end: "11:50", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-21", slot: "morning", stream: "4", start: "12:00", end: "12:30", courses: ["Video & Photo Editing"] },
+	{ date: "2026-12-22", slot: "morning", stream: "1", start: "10:00", end: "10:30", courses: ["Data Analysis"] },
+	{ date: "2026-12-22", slot: "morning", stream: "2", start: "10:40", end: "11:10", courses: ["Data Analysis"] },
+	{ date: "2026-12-22", slot: "morning", stream: "3", start: "11:20", end: "11:50", courses: ["Data Analysis"] },
+	{ date: "2026-12-22", slot: "noon", stream: "1", start: "13:00", end: "13:30", courses: ["Computer Appreciation"] },
+	{ date: "2026-12-22", slot: "noon", stream: "2", start: "13:40", end: "14:10", courses: ["Computer Appreciation"] },
+	{ date: "2026-12-22", slot: "noon", stream: "3", start: "14:20", end: "14:50", courses: ["Computer Appreciation"] },
+	{ date: "2026-12-23", slot: "morning", stream: "1", start: "10:00", end: "10:30", courses: ["AI Content Creation"] },
+	{ date: "2026-12-23", slot: "morning", stream: "2", start: "10:40", end: "11:10", courses: ["AI Content Creation"] },
+	{ date: "2026-12-23", slot: "morning", stream: "1", start: "10:00", end: "10:30", courses: ["AI Prompt Engineering"] },
+	{ date: "2026-12-23", slot: "morning", stream: "2", start: "10:40", end: "11:10", courses: ["AI Prompt Engineering"] },
 	{
 		date: "2026-12-23",
 		slot: "noon",

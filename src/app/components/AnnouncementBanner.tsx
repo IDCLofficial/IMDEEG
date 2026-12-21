@@ -18,7 +18,8 @@ const announcement = {
 		"Pay attention to every instruction given for the exam.",
 	],
 	links: [
-		{ label: "Download timetable", href: "/timetable.pdf", download: true },
+		{ label: "View timetable", href: "/timetable", download: false },
+		{ label: "Download PDF", href: "/timetable.pdf", download: true },
 	],
 };
 
