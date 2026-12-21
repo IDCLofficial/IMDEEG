@@ -105,16 +105,24 @@ export async function POST(req: Request) {
 					// Cached only briefly: absorbs a burst of repeat checks from the same NIN
 					// without hammering the database, but a verification shows up again in
 					// well under a minute instead of being hidden for the full 10-minute TTL.
-					await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
+					try {
+						await setSharedJsonCache(VERIFIED_CACHE_NAMESPACE, nin, { verified: false }, NOT_VERIFIED_CACHE_TTL_MS);
+					} catch (error) {
+						console.error("Could not cache the not-verified outcome:", error);
+					}
 					return respond({ ok: false, code: "not_verified" });
 				}
 				candidate = data[0];
-				await setSharedJsonCache(
-					VERIFIED_CACHE_NAMESPACE,
-					nin,
-					{ verified: true, candidate },
-					VERIFIED_CACHE_TTL_MS,
-				);
+				try {
+					await setSharedJsonCache(
+						VERIFIED_CACHE_NAMESPACE,
+						nin,
+						{ verified: true, candidate },
+						VERIFIED_CACHE_TTL_MS,
+					);
+				} catch (error) {
+					console.error("Could not cache the verified outcome:", error);
+				}
 				// The database just confirmed "verified" — refresh the bulk mirror too, so the
 				// next person with this NIN gets the fast path instead of hitting a stale miss.
 				try {
