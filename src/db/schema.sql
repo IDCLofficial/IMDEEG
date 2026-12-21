@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS registrations (
   status                TEXT NOT NULL DEFAULT 'pending',
   is_active             BOOLEAN NOT NULL DEFAULT TRUE,
   email_confirmed       BOOLEAN NOT NULL DEFAULT FALSE,
-  completed_registration BOOLEAN NOT NULL DEFAULT FALSE,
+  completed_registration BOOLEAN NOT NULL DEFAULT TRUE,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -66,14 +66,29 @@ ADD COLUMN IF NOT EXISTS bank_name TEXT,
 ADD COLUMN IF NOT EXISTS account_number TEXT,
 ADD COLUMN IF NOT EXISTS polling_unit TEXT,
 ADD COLUMN IF NOT EXISTS email_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
-ADD COLUMN IF NOT EXISTS completed_registration BOOLEAN NOT NULL DEFAULT FALSE,
+ADD COLUMN IF NOT EXISTS completed_registration BOOLEAN NOT NULL DEFAULT TRUE,
 ADD COLUMN IF NOT EXISTS cohort5_next_steps_email_sent_at TIMESTAMPTZ,
 ADD COLUMN IF NOT EXISTS course_stream TEXT,
 ADD COLUMN IF NOT EXISTS class_group TEXT;
 
+ALTER TABLE registrations ALTER COLUMN completed_registration SET DEFAULT TRUE;
+
 ALTER TABLE registrations DROP CONSTRAINT IF EXISTS registrations_course_stream_check;
 ALTER TABLE registrations ADD CONSTRAINT registrations_course_stream_check
-CHECK (course_stream IS NULL OR course_stream IN ('1', '2'));
+CHECK (
+  course_stream IS NULL
+  OR (
+    CASE lower(btrim(selected_course))
+      WHEN 'graphic design' THEN course_stream IN ('1', '2', '3', '4', '5', '6')
+      WHEN 'graphics design' THEN course_stream IN ('1', '2', '3', '4', '5', '6')
+      WHEN 'video & photo editing' THEN course_stream IN ('1', '2', '3', '4')
+      WHEN 'data analysis' THEN course_stream IN ('1', '2', '3')
+      WHEN 'computer appreciation' THEN course_stream IN ('1', '2', '3')
+      WHEN 'ai content creation' THEN course_stream IN ('1', '2')
+      ELSE course_stream IN ('1', '2')
+    END
+  )
+);
 
 ALTER TABLE registrations DROP CONSTRAINT IF EXISTS registrations_class_group_check;
 ALTER TABLE registrations ADD CONSTRAINT registrations_class_group_check

@@ -8,6 +8,7 @@ import {
 	loadPreviousCohortEntries,
 } from "@/lib/cohortEligibility";
 import { sendRegistrationConfirmation } from "@/lib/email/registration-confirmation";
+import { clearRegistrationListCache } from "@/lib/csvApi";
 import {
 	createRegistration,
 	markRegistrationEmailConfirmed,
@@ -130,6 +131,7 @@ export async function POST(req: Request) {
 			nok_relationship: n(d.nokRelationship),
 			completed_registration: "true",
 		});
+		clearRegistrationListCache();
 
 		const registrationId = String(row.id);
 		const reference = "SKILLUP-" + registrationId.slice(0, 8).toUpperCase();

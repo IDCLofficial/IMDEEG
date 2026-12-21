@@ -99,7 +99,7 @@ export default function DataPage() {
     
     if (normalized.includes('graphics') || normalized.includes('graphic design') ||
         normalized.includes('graphics design') || normalized.includes('product design')) {
-      return 'Graphics Design';
+      return 'Graphic Design';
     }
     
     if ((normalized.includes('video') || normalized.includes('photo') || normalized.includes('picture')) && 

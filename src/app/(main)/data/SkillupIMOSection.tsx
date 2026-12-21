@@ -37,7 +37,7 @@ const ImoStateLGAs = [
 
 // All courses
 const AllCourses = [
-  'Computer Appreciation', 'Introduction to Programming', 'Web Development', 'Graphics Design',
+  'Computer Appreciation', 'Introduction to Programming', 'Web Development', 'Graphic Design',
   'Video & Photo Editing', 'Data Analytics', 'Cybersecurity', 'Cloud Engineering',
   'AI Prompt Engineering', 'Artificial Intelligence', 'Backend Development', 'Frontend Development',
   'Mobile App Development', 'Project Management', 'UI/UX Design', 'LAN Networking',
@@ -52,7 +52,7 @@ const courseDifficultyMap: { [key: string]: 'Beginner' | 'Intermediate' | 'Advan
   'Computer Appreciation': 'Beginner',
   'Introduction to Programming': 'Beginner',
   'Web Development': 'Intermediate',
-  'Graphics Design': 'Intermediate',
+  'Graphic Design': 'Intermediate',
   'Video & Photo Editing': 'Intermediate',
   'Data Analytics': 'Advanced',
   'Cybersecurity': 'Advanced',

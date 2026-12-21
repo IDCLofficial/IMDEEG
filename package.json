@@ -15,8 +15,8 @@
 		"email:skillup-cohort5-next-steps": "node --env-file=.env.local scripts/send-skillup-cohort5-next-steps.mjs",
 		"email:skillup-cohort5-whatsapp-notice": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/send-skillup-cohort5-whatsapp-notice.ts",
 		"db:migrate": "node --env-file-if-exists=.env.local src/scripts/migrate.mjs",
-		"db:seed-r2": "node --env-file-if-exists=.env --import tsx src/scripts/seed-r2-to-db.ts",
-		"db:seed-r2-2": "node --env-file-if-exists=.env --import tsx src/scripts/seed-r2-to-db2.ts",
+		"db:seed-r2": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx src/scripts/seed-r2-to-db2.ts",
+		"db:seed-r2-legacy": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx src/scripts/seed-r2-to-db.ts",
 		"csv:export": "node --env-file-if-exists=.env.local scripts/export-registrations-csv.mjs",
 		"csv:seed-r2": "node --env-file-if-exists=.env.local scripts/seed-registrations-csv-r2.mjs",
 		"zod": "^3.23.8"

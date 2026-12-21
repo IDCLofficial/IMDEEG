@@ -227,6 +227,13 @@ export async function getSharedJsonCache<T>(namespace: string, key: string) {
 	}
 }
 
+export async function deleteSharedJsonCache(namespace: string, key: string) {
+	const cacheKey = localJsonCacheKey(namespace, key);
+	localJsonCache.delete(cacheKey);
+	if (!isSharedRedisConfigured()) return;
+	await redisCommand(["DEL", cacheKey]);
+}
+
 export async function setSharedJsonCache(
 	namespace: string,
 	key: string,
@@ -302,6 +309,13 @@ export async function getCachedRegistrationStatus(nin: string) {
 		console.error("Ignoring invalid cached registration status:", error);
 		return localValue;
 	}
+}
+
+export async function deleteCachedRegistrationStatus(nin: string) {
+	const key = privateKey("registration-status:v1", nin);
+	localStatusCache.delete(key);
+	if (!isSharedRedisConfigured()) return;
+	await redisCommand(["DEL", key]);
 }
 
 export async function setCachedRegistrationStatus(

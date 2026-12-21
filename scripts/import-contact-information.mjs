@@ -2,9 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
-
-const { Pool } = pg;
+import { canonicalCourseName } from '../src/lib/courseStreams.ts';
+import { withCsvMutation } from '../src/lib/csv.ts';
+import { readRegistrationsCsv, REGISTRATIONS_CSV_KEY } from '../src/lib/registrationsCsv.ts';
 const ROOT = process.cwd();
 const fileArgIdx = process.argv.indexOf('--file');
 const CSV = fileArgIdx >= 0 && process.argv[fileArgIdx + 1]
@@ -19,7 +19,15 @@ const CANONICAL = [
 	"has_disability","disability_type","bank_name","account_number","highest_qualification","course_of_study","institution","digital_skills","nok_name","nok_phone",
 	"nok_nin","nok_relationship","status","is_active","email_confirmed","completed_registration","created_at","updated_at","cohort5_next_steps_email_sent_at",
 ];
-const SPLIT = new Set(["Graphic Design", "Video & Photo Editing"]);
+const SPLIT_STREAMS = new Map([
+	["Graphic Design", 6],
+	["Graphics Design", 6],
+	["Video & Photo Editing", 4],
+	["Data Analysis", 3],
+	["Computer Appreciation", 3],
+	["AI Content Creation", 2],
+]);
+const SPLIT = new Set(SPLIT_STREAMS.keys());
 const VALID_AGES = new Set(["15-19","20-24","25-29","30-34","35-39","40-44","45 and above"]);
 
 function parseCsv(text) {
@@ -80,12 +88,12 @@ function normGender(v) {
 }
 function normCourse(v) {
 	const s = clean(v).replace(/\s+/g, ' ').trim();
-	return s || null;
+	return s ? canonicalCourseName(s) : null;
 }
 function normCenter(v) {
 	return clean(v).replace(/\s+/g, ' ').trim() || null;
 }
-function pickStream() { return Math.random() < 0.5 ? '1' : '2'; }
+function pickStream(course) { const count = SPLIT_STREAMS.get(course) || 2; return String(1 + Math.floor(Math.random() * count)); }
 function pickGroup() { return ['A', 'B', 'C'][Math.floor(Math.random() * 3)]; }
 function normDate(v) {
 	const s = clean(v); if (!s) return null;
@@ -147,18 +155,18 @@ function mapRow(src) {
 	out.status = 'pending';
 	out.is_active = true;
 	out.email_confirmed = false;
-	out.completed_registration = false;
+	out.completed_registration = true;
 	const ts = normDate(src['Timestamp']);
 	out.created_at = ts || new Date().toISOString();
 	out.updated_at = out.created_at;
 	out.cohort5_next_steps_email_sent_at = null;
 
 	const course = out.selected_course || '';
-	if (SPLIT.has(course)) { out.course_stream = pickStream(); out.class_group = pickGroup(); }
+	if (SPLIT.has(course)) { out.course_stream = pickStream(course); out.class_group = pickGroup(); }
 	return out;
 }
 
-function reasonToSkip(row, mapped) {
+function reasonToSkip(mapped) {
 	if (!mapped.nin) return 'invalid_or_missing_nin';
 	if (!mapped.full_name) return 'missing_full_name';
 	if (!mapped.email) return 'missing_email';
@@ -177,132 +185,92 @@ function reasonToSkip(row, mapped) {
 
 const rawRows = parseCsv(fs.readFileSync(CSV, 'utf8'));
 
-const conn = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.DATABASE_URL;
-if (!conn) { console.error('No DB connection string'); process.exit(2); }
-const pool = new Pool({ connectionString: conn, ssl: false });
-const client = await pool.connect();
-
-try {
-	const dbRes = await client.query(`
-		SELECT id::text, nin, lower(btrim(email)) AS email,
-			CASE WHEN regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE '234%'
-				THEN '0' || substr(regexp_replace(phone_number, '[^0-9]', '', 'g'), 4)
-				ELSE regexp_replace(phone_number, '[^0-9]', '', 'g') END AS phone,
-			lower(btrim(bank_name)) as bank_name, btrim(account_number) as account_number
-		FROM registrations`);
-	const dbNins = new Set(); const dbIds = new Set(); const dbEmails = new Set(); const dbPhones = new Set(); const dbBank = new Set();
-	for (const r of dbRes.rows) {
-		if (r.nin) dbNins.add(clean(r.nin));
-		if (r.id) dbIds.add(clean(r.id));
-		if (r.email) dbEmails.add(clean(r.email).toLowerCase());
-		if (r.phone) dbPhones.add(clean(r.phone));
-		if (r.bank_name && r.account_number) dbBank.add(`${r.bank_name}|${r.account_number}`);
-	}
-
+function planImport(existingRows) {
+	const existingNins = new Set(existingRows.map(row => normNin(row.nin)).filter(Boolean));
+	const existingEmails = new Set(existingRows.map(row => normEmail(row.email)).filter(Boolean));
+	const existingPhones = new Set(existingRows.map(row => normPhone(row.phone_number)).filter(Boolean));
+	const existingBank = new Set(existingRows
+		.filter(row => clean(row.bank_name) && clean(row.account_number))
+		.map(row => `${clean(row.bank_name).toLowerCase()}|${digits(row.account_number) || clean(row.account_number)}`));
 	const seenNin = new Set();
 	const seenEmail = new Set();
 	const seenPhone = new Set();
 	const seenBank = new Set();
 	const skipReasons = {};
-	const conflicts = { ninInDb:0, emailInDb:0, phoneInDb:0, bankInDb:0, dupNinInFile:0, dupEmailInFile:0, dupPhoneInFile:0, dupBankInFile:0 };
+	const conflicts = {
+		ninInCsv: 0,
+		emailInCsv: 0,
+		phoneInCsv: 0,
+		bankInCsv: 0,
+		duplicateNinInFile: 0,
+		duplicateEmailInFile: 0,
+		duplicatePhoneInFile: 0,
+		duplicateBankInFile: 0,
+	};
 	const insertable = [];
-	const skipped = [];
 
 	for (const src of rawRows) {
 		const mapped = mapRow(src);
-		const reason = reasonToSkip(src, mapped);
-		if (reason) { skipReasons[reason] = (skipReasons[reason]||0)+1; skipped.push({reason, nin:mapped.nin, name:mapped.full_name, email:mapped.email, rawNin:clean(src['NIN']), rawName:clean(src['Full name as on NIN'])}); continue; }
-		if (dbNins.has(mapped.nin)) { conflicts.ninInDb++; skipped.push({reason:'nin_exists_in_db', nin:mapped.nin, name:mapped.full_name}); continue; }
-		if (seenNin.has(mapped.nin)) { conflicts.dupNinInFile++; skipped.push({reason:'duplicate_nin_in_file', nin:mapped.nin, name:mapped.full_name}); continue; }
-		const email = (mapped.email||'').toLowerCase();
-		const phone = mapped.phone_number||'';
-		const bankKey = (mapped.bank_name && mapped.account_number) ? `${mapped.bank_name.toLowerCase().trim()}|${String(mapped.account_number).trim()}` : null;
-		if (email && dbEmails.has(email)) { conflicts.emailInDb++; skipped.push({reason:'email_exists_in_db', nin:mapped.nin, email}); continue; }
-		if (phone && dbPhones.has(phone)) { conflicts.phoneInDb++; skipped.push({reason:'phone_exists_in_db', nin:mapped.nin, phone}); continue; }
-		if (bankKey && dbBank.has(bankKey)) { conflicts.bankInDb++; skipped.push({reason:'bank_account_exists_in_db', nin:mapped.nin, bankKey}); continue; }
-		if (email && seenEmail.has(email)) { conflicts.dupEmailInFile++; skipped.push({reason:'duplicate_email_in_file', nin:mapped.nin, email}); continue; }
-		if (phone && seenPhone.has(phone)) { conflicts.dupPhoneInFile++; skipped.push({reason:'duplicate_phone_in_file', nin:mapped.nin, phone}); continue; }
-		if (bankKey && seenBank.has(bankKey)) { conflicts.dupBankInFile++; skipped.push({reason:'duplicate_bank_in_file', nin:mapped.nin, bankKey}); continue; }
+		const reason = reasonToSkip(mapped);
+		if (reason) {
+			skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+			continue;
+		}
+		if (existingNins.has(mapped.nin)) { conflicts.ninInCsv++; continue; }
+		if (seenNin.has(mapped.nin)) { conflicts.duplicateNinInFile++; continue; }
+		const email = normEmail(mapped.email);
+		const phone = normPhone(mapped.phone_number);
+		const bankKey = (mapped.bank_name && mapped.account_number)
+			? `${mapped.bank_name.toLowerCase().trim()}|${digits(mapped.account_number) || String(mapped.account_number).trim()}`
+			: null;
+		if (email && existingEmails.has(email)) { conflicts.emailInCsv++; continue; }
+		if (phone && existingPhones.has(phone)) { conflicts.phoneInCsv++; continue; }
+		if (bankKey && existingBank.has(bankKey)) { conflicts.bankInCsv++; continue; }
+		if (email && seenEmail.has(email)) { conflicts.duplicateEmailInFile++; continue; }
+		if (phone && seenPhone.has(phone)) { conflicts.duplicatePhoneInFile++; continue; }
+		if (bankKey && seenBank.has(bankKey)) { conflicts.duplicateBankInFile++; continue; }
 
 		seenNin.add(mapped.nin);
 		if (email) seenEmail.add(email);
 		if (phone) seenPhone.add(phone);
 		if (bankKey) seenBank.add(bankKey);
-		insertable.push(mapped);
+		insertable.push(Object.fromEntries(
+			CANONICAL.map(key => [key, mapped[key] == null ? '' : String(mapped[key])]),
+		));
 	}
 
-	const summary = {
-		mode: APPLY ? 'APPLY' : 'DRY_RUN',
-		allowMissingLocation: ALLOW_MISSING_LOCATION,
+	return { insertable, skipReasons, conflicts };
+}
+
+if (!APPLY) {
+	const { rows } = await readRegistrationsCsv();
+	const plan = planImport(rows);
+	console.log(JSON.stringify({
+		mode: 'DRY_RUN',
+		storageKey: REGISTRATIONS_CSV_KEY,
+		currentCsvRows: rows.length,
 		sourceRows: rawRows.length,
-		dbRows: dbRes.rows.length,
-		insertable: insertable.length,
-		skipped: skipped.length,
-		skipReasons,
-		conflicts,
-		sampleInsert: insertable.slice(0,5).map(r=>({nin:r.nin,name:r.full_name,email:r.email,phone:r.phone_number,course:r.selected_course,center:r.selected_center,created_at:r.created_at})),
-		sampleSkipped: skipped.slice(0,15),
-	};
-	console.log(JSON.stringify(summary, null, 2));
-
-	if (!APPLY) { client.release(); await pool.end(); process.exit(0); }
-
-	await client.query('BEGIN');
-	const cols = CANONICAL.map(c => `"${c}" text`).join(',');
-	await client.query(`CREATE TEMP TABLE _contact_import (${cols}) ON COMMIT DROP`);
-	const batchSize = 500;
-	for (let i = 0; i < insertable.length; i += batchSize) {
-		const batch = insertable.slice(i, i + batchSize);
-		const values = []; const params = [];
-		batch.forEach((row, ri) => {
-			const ph = CANONICAL.map((_, ci) => `$${ri * CANONICAL.length + ci + 1}`);
-			values.push(`(${ph})`);
-			for (const c of CANONICAL) {
-				const v = row[c];
-				params.push(v === undefined || v === null ? null : String(v));
-			}
-		});
-		await client.query(`INSERT INTO _contact_import (${CANONICAL.map(c=>`"${c}"`).join(',')}) VALUES ${values.join(',')}`, params);
-	}
-
-	const insertSql = `
-		INSERT INTO registrations (${CANONICAL.map(c=>`"${c}"`).join(',')})
-		SELECT
-			"id"::uuid,
-			"full_name","phone_number",NULLIF("email",''),"gender","age_bracket","marital_status","state_of_origin","nin",NULLIF("imssbn",''),
-			"local_government","town","ward","polling_unit","residential_address","selected_course",NULLIF("course_stream",''),NULLIF("class_group",''),"selected_center","time_frame",
-			"has_disability","disability_type","bank_name","account_number","highest_qualification","course_of_study","institution","digital_skills","nok_name","nok_phone",
-			NULLIF("nok_nin",''),"nok_relationship","status",
-			COALESCE(NULLIF("is_active",''),'true')::boolean,
-			COALESCE(NULLIF("email_confirmed",''),'false')::boolean,
-			COALESCE(NULLIF("completed_registration",''),'false')::boolean,
-			"created_at"::timestamptz,"updated_at"::timestamptz,
-			NULLIF("cohort5_next_steps_email_sent_at",'')::timestamptz
-		FROM _contact_import p
-		WHERE NOT EXISTS (SELECT 1 FROM registrations r WHERE r.nin = p.nin)
-		  AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.id = p.id::uuid)
-		  AND NOT EXISTS (SELECT 1 FROM registrations r WHERE lower(btrim(r.email)) = lower(btrim(p.email)) AND btrim(p.email) <> '')
-		  AND NOT EXISTS (
-			SELECT 1 FROM registrations r
-			WHERE (CASE WHEN regexp_replace(r.phone_number, '[^0-9]', '', 'g') LIKE '234%'
-				THEN '0' || substr(regexp_replace(r.phone_number, '[^0-9]', '', 'g'), 4)
-				ELSE regexp_replace(r.phone_number, '[^0-9]', '', 'g') END)
-			= (CASE WHEN regexp_replace(p.phone_number, '[^0-9]', '', 'g') LIKE '234%'
-				THEN '0' || substr(regexp_replace(p.phone_number, '[^0-9]', '', 'g'), 4)
-				ELSE regexp_replace(p.phone_number, '[^0-9]', '', 'g') END)
-			AND btrim(p.phone_number) <> ''
-		  )
-		ON CONFLICT DO NOTHING
-		RETURNING id`;
-	const res = await client.query(insertSql);
-	await client.query('COMMIT');
-	console.log(JSON.stringify({ inserted: res.rowCount }, null, 2));
-} catch (e) {
-	try { await client.query('ROLLBACK'); } catch {}
-	console.error('IMPORT FAILED, rolled back');
-	console.error(e && e.stack ? e.stack : e);
-	process.exit(1);
-} finally {
-	client.release();
-	await pool.end();
+		insertable: plan.insertable.length,
+		skipped: rawRows.length - plan.insertable.length,
+		skipReasons: plan.skipReasons,
+		conflicts: plan.conflicts,
+	}, null, 2));
+} else {
+	let summary;
+	await withCsvMutation(REGISTRATIONS_CSV_KEY, async () => {
+		const { rows } = await readRegistrationsCsv();
+		const plan = planImport(rows);
+		summary = {
+			storageKey: REGISTRATIONS_CSV_KEY,
+			currentCsvRows: rows.length,
+			sourceRows: rawRows.length,
+			inserted: plan.insertable.length,
+			skipped: rawRows.length - plan.insertable.length,
+			skipReasons: plan.skipReasons,
+			conflicts: plan.conflicts,
+		};
+		if (plan.insertable.length === 0) return;
+		return { rows: [...rows, ...plan.insertable] };
+	});
+	console.log(JSON.stringify({ mode: 'APPLY', ...summary }, null, 2));
 }

@@ -2,6 +2,41 @@ import { NextResponse } from "next/server";
 import { CsvError } from "./csv";
 import { RegistrationStoreError, registrationStoreErrorToResponse } from "./registrationStore";
 
+type RegistrationListCacheEntry = { at: number; body: unknown };
+
+const globalForCsvApi = globalThis as typeof globalThis & {
+	registrationListCache?: Map<string, RegistrationListCacheEntry>;
+};
+
+const registrationListCache =
+	globalForCsvApi.registrationListCache ?? new Map<string, RegistrationListCacheEntry>();
+globalForCsvApi.registrationListCache = registrationListCache;
+
+const REGISTRATION_LIST_CACHE_TTL_MS = Number(process.env.REGISTRATIONS_CSV_CACHE_TTL_MS ?? "15000");
+const REGISTRATION_LIST_CACHE_MAX = 500;
+
+export function getCachedRegistrationList(search: string) {
+	const cached = registrationListCache.get(search);
+	if (!cached) return null;
+	if (Date.now() - cached.at >= REGISTRATION_LIST_CACHE_TTL_MS) {
+		registrationListCache.delete(search);
+		return null;
+	}
+	return cached.body;
+}
+
+export function setCachedRegistrationList(search: string, body: unknown) {
+	if (registrationListCache.size >= REGISTRATION_LIST_CACHE_MAX) {
+		const oldest = registrationListCache.keys().next().value;
+		if (oldest) registrationListCache.delete(oldest);
+	}
+	registrationListCache.set(search, { at: Date.now(), body });
+}
+
+export function clearRegistrationListCache() {
+	registrationListCache.clear();
+}
+
 export function asErrorResponse(error: unknown) {
 	const mapped = registrationStoreErrorToResponse(error);
 	if (mapped) return NextResponse.json(mapped.body, { status: mapped.status });

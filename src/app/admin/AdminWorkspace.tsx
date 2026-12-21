@@ -57,6 +57,10 @@ function toFormValues(record: Registration): Partial<RegistrationFormValues> {
 		nokPhone: record.nok_phone ?? "",
 		nokNin: record.nok_nin ?? "",
 		nokRelationship: record.nok_relationship ?? "",
+		status: record.status ?? "pending",
+		completedRegistration: ["true", "1", "yes"].includes(
+			(record.completed_registration ?? "").trim().toLowerCase(),
+		) ? "true" : "false",
 	};
 }
 
@@ -159,6 +163,22 @@ export default function AdminWorkspace() {
 			void loadCourseCounts();
 		}
 	}, [authenticated, loadCourseCounts, loadRecords]);
+
+	useEffect(() => {
+		if (!formOpen) return;
+
+		const previousOverflow = document.body.style.overflow;
+		const closeOnEscape = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setFormOpen(false);
+		};
+		document.body.style.overflow = "hidden";
+		window.addEventListener("keydown", closeOnEscape);
+
+		return () => {
+			document.body.style.overflow = previousOverflow;
+			window.removeEventListener("keydown", closeOnEscape);
+		};
+	}, [formOpen]);
 
 	const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -384,7 +404,7 @@ export default function AdminWorkspace() {
 				<div className="border-b px-4 py-3">
 					<h2 className="font-semibold">Registrations by course</h2>
 					<p className="mt-1 text-sm text-slate-600">
-						Graphic Design and Video & Photo Editing are split by stream. Select a course to see its registrants in the table below.
+						Graphic Design, Video & Photo Editing, Data Analysis, Computer Appreciation, and AI Content Creation are split by stream. Select a course to see its registrants in the table below.
 					</p>
 				</div>
 				<div className="overflow-x-auto">
@@ -495,25 +515,49 @@ export default function AdminWorkspace() {
 			</section>
 
 			{formOpen && (
-				<section className="rounded-xl border bg-white p-5">
-					<div className="mb-4 flex items-center justify-between gap-4">
-						<h2 className="text-xl font-semibold">{editingId ? "Edit registration" : "Add registration"}</h2>
-						<button type="button" onClick={() => setFormOpen(false)} className="rounded-md border px-3 py-1.5">
-							Close
-						</button>
-					</div>
-					<div className="admin-registration-form">
-						<RegistrationForm
-							key={editingId || "new"}
-							mode={editingId ? "edit" : "create"}
-							registrationId={editingId || undefined}
-							initialValues={formInitialValues}
-							submission="adminCsv"
-							onSuccess={() => void handleFormSuccess()}
-							onCancel={() => setFormOpen(false)}
-						/>
-					</div>
-				</section>
+				<div className="fixed inset-0 z-[100] overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6">
+					<section
+						role="dialog"
+						aria-modal="true"
+						aria-labelledby="admin-registration-title"
+						className="mx-auto my-1 flex max-h-[calc(100vh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/60 bg-white shadow-2xl sm:my-0 sm:max-h-[calc(100vh-3rem)]"
+					>
+						<header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-7 sm:py-5">
+							<div>
+								<p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">
+									{editingId ? "Registration record" : "New registration"}
+								</p>
+								<h2 id="admin-registration-title" className="mt-1 text-xl font-bold text-slate-900 sm:text-2xl">
+									{editingId ? "Edit registration" : "Add registration"}
+								</h2>
+								<p className="mt-1 text-sm text-slate-600">
+									Enter the participant details using the steps below.
+								</p>
+							</div>
+							<button
+								type="button"
+								onClick={() => setFormOpen(false)}
+								aria-label="Close registration form"
+								className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+							>
+								Close
+							</button>
+						</header>
+						<div className="min-h-0 overflow-y-auto bg-slate-50/70 p-3 sm:p-6">
+							<div className="skillup-form admin-registration-form">
+								<RegistrationForm
+									key={editingId || "new"}
+									mode={editingId ? "edit" : "create"}
+									registrationId={editingId || undefined}
+									initialValues={formInitialValues}
+									submission="adminCsv"
+									onSuccess={() => void handleFormSuccess()}
+									onCancel={() => setFormOpen(false)}
+								/>
+							</div>
+						</div>
+					</section>
+				</div>
 			)}
 
 			<section className="overflow-hidden rounded-xl border bg-white">

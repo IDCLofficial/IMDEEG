@@ -1,6 +1,7 @@
 import { splitCourseCountLabel } from "./courseStreams";
 import { CsvError, withCsvMutation } from "./csv";
 import { DatabaseQueueFullError, getDb } from "./db";
+import { invalidateExamCachesForNins } from "./redisRegistrationSync";
 import {
 	apiRowToDbParams,
 	dbRowToApiRow,
@@ -772,13 +773,20 @@ export async function getRegistrationCourseCounts() {
 	return isCsvSource() ? csvCourseCounts() : dbCourseCounts();
 }
 export async function createRegistration(input: RegistrationCreateInput) {
-	return isCsvSource() ? csvCreate(input) : dbCreate(input);
+	const created = isCsvSource() ? await csvCreate(input) : await dbCreate(input);
+	await invalidateExamCachesForNins([created.nin]);
+	return created;
 }
 export async function updateRegistration(id: string, patch: Record<string, unknown>) {
-	return isCsvSource() ? csvUpdate(id, patch) : dbUpdate(id, patch);
+	const existing = await getRegistrationById(id);
+	const updated = isCsvSource() ? await csvUpdate(id, patch) : await dbUpdate(id, patch);
+	await invalidateExamCachesForNins([existing?.nin, updated.nin]);
+	return updated;
 }
 export async function deleteRegistration(id: string) {
-	return isCsvSource() ? csvDelete(id) : dbDelete(id);
+	const deleted = isCsvSource() ? await csvDelete(id) : await dbDelete(id);
+	await invalidateExamCachesForNins([deleted.nin]);
+	return deleted;
 }
 export async function lookupRegistration(email?: string | null, phone?: string | null) {
 	return isCsvSource() ? csvLookup(email, phone) : dbLookup(email, phone);
@@ -787,7 +795,22 @@ export async function lookupRegistrationByNin(nin: string) {
 	return isCsvSource() ? csvLookupByNin(nin) : dbLookupByNin(nin);
 }
 export async function importRegistrations(rows: RegistrationCsvRow[], mode: "replace" | "merge") {
-	return isCsvSource() ? csvImportRows(rows, mode) : dbImportRows(rows, mode);
+	const nins = new Set<string>(rows.map((row) => row.nin));
+	if (mode === "replace") {
+		const before = isCsvSource()
+			? (await readRegistrationsCsv()).rows
+			: (await listRegistrations({ limit: Number.MAX_SAFE_INTEGER, offset: 0, sort: "id", filters: {} })).data;
+		for (const row of before) nins.add(row.nin);
+	} else {
+		const incomingIds = new Set(rows.map((row) => row.id));
+		const before = isCsvSource()
+			? (await readRegistrationsCsv()).rows.filter((row) => incomingIds.has(row.id))
+			: (await Promise.all([...incomingIds].map((id) => dbGetById(id)))).filter((row) => row !== null);
+		for (const row of before) nins.add(row.nin);
+	}
+	const result = isCsvSource() ? await csvImportRows(rows, mode) : await dbImportRows(rows, mode);
+	await invalidateExamCachesForNins([...nins]);
+	return result;
 }
 async function csvMarkEmailConfirmedMany(ids: string[]) {
 	if (ids.length === 0) return;

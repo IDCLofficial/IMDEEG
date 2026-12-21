@@ -17,7 +17,15 @@ const CANONICAL = [
 	"nok_nin","nok_relationship","status","is_active","email_confirmed","completed_registration","created_at","updated_at","cohort5_next_steps_email_sent_at",
 ];
 
-const SPLIT = new Set(["Graphic Design", "Video & Photo Editing"]);
+const SPLIT_STREAMS = new Map([
+	["Graphic Design", 6],
+	["Graphics Design", 6],
+	["Video & Photo Editing", 4],
+	["Data Analysis", 3],
+	["Computer Appreciation", 3],
+	["AI Content Creation", 2],
+]);
+const SPLIT = new Set(SPLIT_STREAMS.keys());
 
 function parseCsv(text) {
 	const rows = []; let row = []; let field = ''; let i = 0; let inQ = false;
@@ -59,7 +67,7 @@ function normPhone(v) {
 	if (digits.startsWith('234')) digits = '0' + digits.slice(3);
 	return digits || null;
 }
-function pickStream() { return Math.random() < 0.5 ? '1' : '2'; }
+function pickStream(course) { const count = SPLIT_STREAMS.get(course) || 2; return String(1 + Math.floor(Math.random() * count)); }
 function pickGroup() { return ['A', 'B', 'C'][Math.floor(Math.random() * 3)]; }
 
 function mapRow(src) {
@@ -73,7 +81,7 @@ function mapRow(src) {
 	out.status = normStr(src.status) || 'pending';
 	out.is_active = normBool(src.is_active, true);
 	out.email_confirmed = normBool(src.email_confirmed, false);
-	out.completed_registration = normBool(src.completed_registration, false);
+	out.completed_registration = true;
 	out.time_frame = normStr(src.time_frame) || 'Intermediate: 4-12 weeks';
 	out.has_disability = normStr(src.has_disability) || 'No';
 	out.nin = normStr(src.nin) || null;
@@ -86,7 +94,7 @@ function mapRow(src) {
 	// re-apply typed fields after blanking
 	out.is_active = normBool(src.is_active, true);
 	out.email_confirmed = normBool(src.email_confirmed, false);
-	out.completed_registration = normBool(src.completed_registration, false);
+	out.completed_registration = true;
 	out.created_at = normDate(src.created_at) || new Date().toISOString();
 	out.updated_at = normDate(src.updated_at) || out.created_at;
 	out.cohort5_next_steps_email_sent_at = normDate(src.cohort5_next_steps_email_sent_at);
@@ -94,7 +102,7 @@ function mapRow(src) {
 
 	const course = normStr(out.selected_course);
 	if (SPLIT.has(course)) {
-		out.course_stream = normStr(src.course_stream) || pickStream();
+		out.course_stream = normStr(src.course_stream) || pickStream(course);
 		out.class_group = normStr(src.class_group) || pickGroup();
 	} else {
 		out.course_stream = normStr(src.course_stream) || null;

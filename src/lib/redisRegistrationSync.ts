@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { getDb } from "./db";
+import { readRegistrationsCsv } from "./registrationsCsv";
 import {
+	deleteCachedRegistrationStatus,
+	deleteSharedJsonCache,
 	getSharedRedisSetMembers,
 	getSharedRedisValue,
 	isSharedRedisConfigured,
@@ -25,6 +29,41 @@ const EXAM_NIN_PREFIX = "exam-nin:v1";
 export const EXAM_NIN_TTL_MS = 24 * 60 * 60_000;
 export function examNinKey(nin: string) {
 	return `${EXAM_NIN_PREFIX}:${nin}`;
+}
+
+export const EXAM_VERIFY_CACHE_NAMESPACE = "exam-verify-candidate";
+
+export async function invalidateExamCachesForNins(nins: Array<string | null | undefined>) {
+	try {
+		const unique = [...new Set(nins
+			.map((value) => String(value ?? "").replace(/\D/g, ""))
+			.map((digits) => (/^\d{10}$/.test(digits) ? `0${digits}` : digits))
+			.filter((nin) => NIN_RE.test(nin)))];
+		if (unique.length === 0) return;
+		await Promise.all(unique.map(async (nin) => {
+			await deleteSharedJsonCache(EXAM_VERIFY_CACHE_NAMESPACE, nin);
+			await deleteCachedRegistrationStatus(nin);
+		}));
+		if (!isSharedRedisConfigured()) return;
+		await runSharedRedisPipeline(unique.map((nin) => ["DEL", examNinKey(nin)]));
+	} catch (error) {
+		console.error("Could not invalidate exam caches for registration changes:", error);
+	}
+}
+
+export async function clearExamNinMirror() {
+	if (!isSharedRedisConfigured()) return;
+	const keys: string[] = [];
+	let cursor = "0";
+	do {
+		const result = await runSharedRedisPipeline([["SCAN", cursor, "MATCH", `${EXAM_NIN_PREFIX}:*`, "COUNT", "500"]]);
+		const [nextCursor, found] = Array.isArray(result[0]) ? result[0] as [string, string[]] : ["0", []];
+		cursor = String(nextCursor ?? "0");
+		keys.push(...found.map(String));
+	} while (cursor !== "0");
+	for (let index = 0; index < keys.length; index += 100) {
+		await runSharedRedisPipeline([["DEL", ...keys.slice(index, index + 100)]]);
+	}
 }
 
 function assertSnapshotId(value: string) {
@@ -61,22 +100,77 @@ async function removeSnapshot(snapshotId: string) {
 	await runSharedRedisPipeline([["DEL", indexKey]]);
 }
 
+function examNinCommand(row: Record<string, unknown>): SharedRedisCommand | null {
+	const nin = String(row.nin ?? "").trim();
+	if (!NIN_RE.test(nin)) return null;
+	return [
+		"SET",
+		examNinKey(nin),
+		JSON.stringify({
+			full_name: String(row.full_name ?? ""),
+			status: String(row.status ?? ""),
+			selected_course: String(row.selected_course ?? ""),
+			course_stream: String(row.course_stream ?? ""),
+		}),
+		"PX",
+		EXAM_NIN_TTL_MS,
+	];
+}
+
+async function dbRowsInBatches(
+	client: PoolClient,
+	onRows: (rows: Record<string, unknown>[]) => Promise<void>,
+) {
+	let cursor: string | null = null;
+	let rowCount = 0;
+	while (true) {
+		const page: { rows: Record<string, unknown>[] } = cursor === null
+			? await client.query<Record<string, unknown>>(
+				"SELECT * FROM registrations ORDER BY id ASC LIMIT $1",
+				[BATCH_SIZE],
+			)
+			: await client.query<Record<string, unknown>>(
+				"SELECT * FROM registrations WHERE id > $1::uuid ORDER BY id ASC LIMIT $2",
+				[cursor, BATCH_SIZE],
+			);
+		if (page.rows.length === 0) break;
+		await onRows(page.rows);
+		rowCount += page.rows.length;
+		cursor = String(page.rows[page.rows.length - 1].id);
+	}
+	return rowCount;
+}
+
+async function csvRowsInBatches(onRows: (rows: Record<string, unknown>[]) => Promise<void>) {
+	const { rows } = await readRegistrationsCsv();
+	let rowCount = 0;
+	for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
+		const page = rows.slice(offset, offset + BATCH_SIZE) as unknown as Record<string, unknown>[];
+		await onRows(page);
+		rowCount += page.length;
+	}
+	return rowCount;
+}
+
 export async function syncRegistrationsToRedis() {
 	if (!isSharedRedisConfigured()) {
 		throw new Error("Shared Redis must be configured before syncing registrations.");
 	}
 
-	const client = await getDb().connect();
+	const useCsvSource = process.env.REGISTRATIONS_DATA_SOURCE?.trim().toLowerCase() === "csv";
+	const client = useCsvSource ? null : await getDb().connect();
 	let locked = false;
 	let transactionOpen = false;
 
 	try {
-		const lockResult = await client.query<{ acquired: boolean }>(
-			"SELECT pg_try_advisory_lock($1, $2) AS acquired",
-			[LOCK_NAMESPACE, LOCK_ID],
-		);
-		locked = lockResult.rows[0]?.acquired === true;
-		if (!locked) return { status: "already-running" as const, rowCount: 0 };
+		if (client) {
+			const lockResult = await client.query<{ acquired: boolean }>(
+				"SELECT pg_try_advisory_lock($1, $2) AS acquired",
+				[LOCK_NAMESPACE, LOCK_ID],
+			);
+			locked = lockResult.rows[0]?.acquired === true;
+			if (!locked) return { status: "already-running" as const, rowCount: 0 };
+		}
 
 		const activeSnapshot = await getRedisString(ACTIVE_KEY);
 		const stagingSnapshot = await getRedisString(STAGING_KEY);
@@ -93,29 +187,15 @@ export async function syncRegistrationsToRedis() {
 
 		const snapshotId = randomUUID();
 		await runSharedRedisPipeline([["SET", STAGING_KEY, snapshotId]]);
+		await clearExamNinMirror();
 
-		await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-		transactionOpen = true;
-		let cursor: string | null = null;
+		if (client) {
+			await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+			transactionOpen = true;
+		}
 		let rowCount = 0;
 
-		while (true) {
-			let rows: Record<string, unknown>[];
-			if (cursor === null) {
-				const page = await client.query<Record<string, unknown>>(
-					"SELECT * FROM registrations ORDER BY id ASC LIMIT $1",
-					[BATCH_SIZE],
-				);
-				rows = page.rows;
-			} else {
-				const page = await client.query<Record<string, unknown>>(
-					"SELECT * FROM registrations WHERE id > $1::uuid ORDER BY id ASC LIMIT $2",
-					[cursor, BATCH_SIZE],
-				);
-				rows = page.rows;
-			}
-			if (rows.length === 0) break;
-
+		const writeRows = async (rows: Record<string, unknown>[]) => {
 			const commands: SharedRedisCommand[] = [];
 			const ids: string[] = [];
 			for (const row of rows) {
@@ -127,32 +207,20 @@ export async function syncRegistrationsToRedis() {
 					`${REDIS_PREFIX}:${snapshotId}:${id}`,
 					JSON.stringify(row),
 				]);
-
-				const nin = String(row.nin ?? "").trim();
-				if (NIN_RE.test(nin)) {
-					commands.push([
-						"SET",
-						examNinKey(nin),
-						JSON.stringify({
-							full_name: String(row.full_name ?? ""),
-							status: String(row.status ?? ""),
-							selected_course: String(row.selected_course ?? ""),
-							course_stream: String(row.course_stream ?? ""),
-						}),
-						"PX",
-						EXAM_NIN_TTL_MS,
-					]);
-				}
+				const examNin = examNinCommand(row);
+				if (examNin) commands.push(examNin);
 			}
 			commands.push(["SADD", snapshotIndexKey(snapshotId), ...ids]);
 			await runSharedRedisPipeline(commands);
+		};
+		rowCount = client
+			? await dbRowsInBatches(client, writeRows)
+			: await csvRowsInBatches(writeRows);
 
-			rowCount += rows.length;
-			cursor = String(rows[rows.length - 1].id);
+		if (client) {
+			await client.query("COMMIT");
+			transactionOpen = false;
 		}
-
-		await client.query("COMMIT");
-		transactionOpen = false;
 
 		const publishCommands: SharedRedisCommand[] = activeSnapshot
 			? [["SET", RETIRED_KEY, activeSnapshot]]
@@ -171,9 +239,9 @@ export async function syncRegistrationsToRedis() {
 			}
 		}
 
-		return { status: "synced" as const, rowCount, snapshotId, cleanupPending };
+		return { status: "synced" as const, source: useCsvSource ? "csv" as const : "db" as const, rowCount, snapshotId, cleanupPending };
 	} catch (error) {
-		if (transactionOpen) {
+		if (transactionOpen && client) {
 			try {
 				await client.query("ROLLBACK");
 			} catch (rollbackError) {
@@ -182,13 +250,15 @@ export async function syncRegistrationsToRedis() {
 		}
 		throw error;
 	} finally {
-		if (locked) {
-			try {
-				await client.query("SELECT pg_advisory_unlock($1, $2)", [LOCK_NAMESPACE, LOCK_ID]);
-			} catch (error) {
-				console.error("Could not release the Redis registration sync lock:", error);
+		if (client) {
+			if (locked) {
+				try {
+					await client.query("SELECT pg_advisory_unlock($1, $2)", [LOCK_NAMESPACE, LOCK_ID]);
+				} catch (error) {
+					console.error("Could not release the Redis registration sync lock:", error);
+				}
 			}
+			client.release();
 		}
-		client.release();
 	}
 }

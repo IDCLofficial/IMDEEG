@@ -6,7 +6,7 @@ import {
 	normalizeRegistrationRow,
 	type RegistrationCsvRow,
 } from "@/lib/registrationStore";
-import { asErrorResponse } from "@/lib/csvApi";
+import { asErrorResponse, clearRegistrationListCache } from "@/lib/csvApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,9 +43,10 @@ export async function POST(req: Request) {
 		const parsed = parseCsv(text);
 		assertCanonicalHeaders(parsed.headers);
 
-		const incoming: RegistrationCsvRow[] = parsed.rows.map((row) =>
-			normalizeRegistrationRow(row as Record<string, unknown>, { forCreate: false }),
-		);
+		const incoming: RegistrationCsvRow[] = parsed.rows.map((row) => ({
+			...normalizeRegistrationRow(row as Record<string, unknown>, { forCreate: false }),
+			completed_registration: "true",
+		}));
 
 		const seen = new Set<string>();
 		for (const row of incoming) {
@@ -56,6 +57,7 @@ export async function POST(req: Request) {
 		}
 
 		const result = await importRegistrations(incoming, mode);
+		clearRegistrationListCache();
 		return NextResponse.json({ ok: true, mode, ...result });
 	} catch (error) {
 		return asErrorResponse(error);

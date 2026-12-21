@@ -8,15 +8,34 @@ import {
 	REGISTRATION_CSV_HEADERS,
 	UNASSIGNED_COURSE_FILTER,
 } from "@/lib/registrationStore";
-import { asErrorResponse, parsePagination } from "@/lib/csvApi";
+import {
+	asErrorResponse,
+	clearRegistrationListCache,
+	getCachedRegistrationList,
+	parsePagination,
+	setCachedRegistrationList,
+} from "@/lib/csvApi";
+
+const RESPONSE_CACHE_TTL_MS = 30_000; // 30 seconds
+const RESPONSE_CACHE_MAX = 100;
+
+const responseCache = new Map<
+	string,
+	{
+		at: number;
+		body: {
+			ok: boolean;
+			source: string;
+			total: number;
+			limit: number;
+			offset: number;
+			data: unknown[];
+		};
+	}
+>();
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-type Cached = { at: number; body: unknown };
-const responseCache = new Map<string, Cached>();
-const RESPONSE_CACHE_TTL_MS = Number(process.env.REGISTRATIONS_CSV_CACHE_TTL_MS ?? "15000");
-const RESPONSE_CACHE_MAX = 500;
 
 function getFilters(searchParams: URLSearchParams): Record<string, string> {
 	const reserved = new Set(["limit", "offset", "sort", "q", "course_missing"]);
@@ -90,6 +109,7 @@ export async function POST(req: Request) {
 
 	try {
 		const data = await createRegistration(body as Record<string, unknown>);
+		clearRegistrationListCache();
 		return NextResponse.json({ ok: true, data }, { status: 201 });
 	} catch (error) {
 		return asErrorResponse(error);
