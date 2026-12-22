@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 
 const stats = [
   {
-    value: "+25,000",
+    value: "+70,000",
     desc: "Youths Trained Under SkillUp Imo",
   },
   {
@@ -13,7 +13,7 @@ const stats = [
     desc: "Digital Projects Launched in 3 Years",
   },
   {
-    value: "4,000+",
+    value: "20,000+",
     desc: "Devices Distributed to Students",
   },
   {
