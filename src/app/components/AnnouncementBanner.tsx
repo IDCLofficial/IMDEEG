@@ -19,7 +19,7 @@ const announcement = {
 	],
 	links: [
 		{ label: "View timetable", href: "/timetable", download: false },
-		{ label: "Download PDF", href: "/timetable.pdf", download: true },
+		{ label: "Pre-admission exam", href: "/pre-admission-exam", download: false },
 	],
 };
 

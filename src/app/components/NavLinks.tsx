@@ -63,7 +63,7 @@ const NavLinks = ({ mobile = false, onClickLink }: NavLinksProps) => {
 					<li key={link.label}>
 						<Link
 							href={link.href}
-							className={`hover:text-tertiary-green transition-colors duration-200 ${pathname.split("/")[1] === link.href.split("/")[1] ? "text-tertiary-green" : mobile ? "text-white text-lg font-semibold" : "text-white font-medium"}`}
+							className={`hover:text-tertiary-green transition-colors duration-200 ${pathname.split("/")[1] === link.href.split("/")[1] ? "text-tertiary-green" : mobile ? "text-white text-lg font-semibold" : "text-white text-base font-medium"}`}
 							onClick={onClickLink}
 						>
 							{link.label}
@@ -81,7 +81,7 @@ const NavLinks = ({ mobile = false, onClickLink }: NavLinksProps) => {
 						aria-haspopup="menu"
 						aria-expanded={open}
 						onClick={() => setOpen((o) => !o)}
-						className={`flex items-center gap-1 hover:text-tertiary-green transition-colors duration-200 ${menuActive ? "text-tertiary-green" : mobile ? "text-white text-lg font-semibold" : "text-white font-medium"}`}
+						className={`flex items-center gap-1 hover:text-tertiary-green transition-colors duration-200 ${menuActive ? "text-tertiary-green" : mobile ? "text-white text-lg font-semibold" : "text-white text-base font-medium"}`}
 					>
 						{skillUpMenu.label}
 						<span
