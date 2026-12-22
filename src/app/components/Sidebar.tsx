@@ -2,7 +2,6 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import Image from "next/image";
-import { FiX } from "react-icons/fi";
 import NavLinks from "./NavLinks";
 
 interface SidebarProps {
@@ -44,16 +43,11 @@ const Sidebar = ({ open, onClose }: SidebarProps) => {
             className="fixed inset-x-0 top-0 z-[9999] max-h-screen overflow-y-auto rounded-b-[28px] bg-white pb-8 shadow-2xl md:hidden"
           >
             <div className="h-1 w-full bg-gradient-to-r from-primary-green via-secondary-green to-tertiary-green" />
-            <div className="flex items-center justify-between px-6 py-5">
+            {/* The navbar's own hamburger button morphs into the close (X) control,
+                so this header only needs the logo — a second close button here
+                would sit right on top of it. */}
+            <div className="flex items-center px-6 py-5">
               <Image src="/logo.png" alt="logo" width={42} height={42} className="object-contain" />
-              <button
-                type="button"
-                aria-label="Close navigation menu"
-                onClick={onClose}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f2f4f7] text-[#1c2635] transition-colors hover:bg-[#e6e9ee]"
-              >
-                <FiX size={20} />
-              </button>
             </div>
             <motion.div
               variants={linkStagger}
