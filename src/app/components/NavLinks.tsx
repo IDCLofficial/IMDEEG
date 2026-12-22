@@ -58,9 +58,10 @@ const NavLinks = ({ mobile = false, onClickLink }: NavLinksProps) => {
 
 	// The mobile menu is a light panel, so it needs dark text and a darker accent
 	// than the neon tertiary-green used on the translucent dark desktop navbar.
-	const textClass = mobile ? "text-[#1c2635]" : "text-white";
-	const activeClass = mobile ? "text-primary-green" : "text-tertiary-green";
+	const activeColor = mobile ? "text-primary-green" : "text-tertiary-green";
+	const idleColor = mobile ? "text-[#1c2635]" : "text-white";
 	const hoverClass = mobile ? "hover:text-primary-green" : "hover:text-tertiary-green";
+	const sizeClass = mobile ? "text-lg font-semibold" : "text-base font-medium";
 
 	return (
 		<nav>
@@ -75,7 +76,7 @@ const NavLinks = ({ mobile = false, onClickLink }: NavLinksProps) => {
 					<motion.li key={link.label} variants={mobile ? itemVariants : undefined}>
 						<Link
 							href={link.href}
-							className={`${hoverClass} transition-colors duration-200 ${pathname.split("/")[1] === link.href.split("/")[1] ? activeClass : mobile ? `${textClass} text-lg font-semibold` : `${textClass} text-base font-medium`}`}
+							className={`${sizeClass} ${hoverClass} transition-colors duration-200 ${pathname.split("/")[1] === link.href.split("/")[1] ? activeColor : idleColor}`}
 							onClick={onClickLink}
 						>
 							{link.label}
@@ -94,7 +95,7 @@ const NavLinks = ({ mobile = false, onClickLink }: NavLinksProps) => {
 						aria-haspopup="menu"
 						aria-expanded={open}
 						onClick={() => setOpen((o) => !o)}
-						className={`flex items-center gap-1 ${hoverClass} transition-colors duration-200 ${menuActive ? activeClass : mobile ? `${textClass} text-lg font-semibold` : `${textClass} text-base font-medium`}`}
+						className={`flex items-center gap-1 ${sizeClass} ${hoverClass} transition-colors duration-200 ${menuActive ? activeColor : idleColor}`}
 					>
 						{skillUpMenu.label}
 						<span
@@ -118,7 +119,7 @@ const NavLinks = ({ mobile = false, onClickLink }: NavLinksProps) => {
 									<Link
 										role="menuitem"
 										href={item.href}
-										className={`block whitespace-nowrap ${hoverClass} transition-colors duration-200 ${mobile ? `${textClass} text-base font-medium` : "text-white px-3 py-2"}`}
+										className={`block whitespace-nowrap ${hoverClass} transition-colors duration-200 ${mobile ? `${idleColor} text-base font-medium` : "text-white px-3 py-2"}`}
 										onClick={() => {
 											setOpen(false);
 											onClickLink?.();
