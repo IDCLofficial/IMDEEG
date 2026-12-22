@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import NavLinks from "./NavLinks";
-import { FiMenu } from "react-icons/fi";
+import { FiMenu, FiX } from "react-icons/fi";
 import Image from "next/image";
 import OfficeHours from "./OfficeHours";
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import Sidebar from "./Sidebar";
 
 export const Navbar = () => {
@@ -30,11 +31,23 @@ export const Navbar = () => {
                 </div>
                 {/* Hamburger for Mobile */}
                 <button
-                    className="md:hidden text-white text-3xl focus:outline-none"
-                    aria-label="Open navigation menu"
+                    className="md:hidden relative z-[10000] flex h-10 w-10 items-center justify-center rounded-full text-white text-2xl transition-colors hover:bg-white/10 focus:outline-none"
+                    aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"}
+                    aria-expanded={sidebarOpen}
                     onClick={toggleSidebar}
                     >
-                    <FiMenu />
+                    <AnimatePresence mode="wait" initial={false}>
+                        <motion.span
+                            key={sidebarOpen ? "close" : "open"}
+                            initial={{ rotate: -90, opacity: 0 }}
+                            animate={{ rotate: 0, opacity: 1 }}
+                            exit={{ rotate: 90, opacity: 0 }}
+                            transition={{ duration: 0.18 }}
+                            className="flex items-center justify-center"
+                        >
+                            {sidebarOpen ? <FiX /> : <FiMenu />}
+                        </motion.span>
+                    </AnimatePresence>
                 </button>
             </nav>
             {!hideOfficeHours && <OfficeHours />}
