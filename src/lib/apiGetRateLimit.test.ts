@@ -25,13 +25,13 @@ afterEach(() => {
 	else process.env.API_GET_RATE_LIMIT_ENABLED = originalRateLimitEnabled;
 });
 
-test("general GET rate limit blocks the 121st request from an IP", async () => {
+test("general GET rate limit blocks the 1001st request from an IP", async () => {
 	const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
 	const request = new Request("https://example.test/api/banks", {
 		headers: { "x-forwarded-for": ip },
 	});
 
-	for (let attempt = 0; attempt < 120; attempt += 1) {
+	for (let attempt = 0; attempt < 1000; attempt += 1) {
 		assert.equal(await checkApiGetRateLimit(request), null);
 	}
 
@@ -40,12 +40,12 @@ test("general GET rate limit blocks the 121st request from an IP", async () => {
 	assert.equal(response?.headers.get("Retry-After"), "600");
 });
 
-test("NIN lookup rate limit blocks the sixth query for a normalized NIN", async () => {
+test("NIN lookup rate limit blocks the thirteenth query for a normalized NIN", async () => {
 	const request = new Request("https://example.test/api/registration/nin-status", {
 		headers: { "x-forwarded-for": "198.51.100.220" },
 	});
 
-	for (let attempt = 0; attempt < 5; attempt += 1) {
+	for (let attempt = 0; attempt < 12; attempt += 1) {
 		assert.equal(await checkNinGetRateLimit(request, "12345678901"), null);
 	}
 

@@ -5,11 +5,13 @@ import {
 	isSharedRedisConfigured,
 } from "./sharedRedis";
 
-const GENERAL_LIMIT = 120;
+// Shared networks (exam halls, venues) put many candidates behind one IP, so the
+// per-IP ceilings are deliberately generous; the per-NIN limit still blunts probing.
+const GENERAL_LIMIT = 1000;
 const GENERAL_WINDOW_MS = 10 * 60_000;
-const NIN_IP_LIMIT = 20;
+const NIN_IP_LIMIT = 500;
 const NIN_IP_WINDOW_MS = 10 * 60_000;
-const NIN_LIMIT = 5;
+const NIN_LIMIT = 12;
 const NIN_WINDOW_MS = 15 * 60_000;
 const MAX_LOCAL_COUNTERS = 10_000;
 
