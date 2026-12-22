@@ -45,7 +45,7 @@ export const Navbar = () => {
                             transition={{ duration: 0.18 }}
                             className="flex items-center justify-center"
                         >
-                            {sidebarOpen ? <FiX /> : <FiMenu />}
+                            {sidebarOpen ? <FiX className="text-black"/> : <FiMenu />}
                         </motion.span>
                     </AnimatePresence>
                 </button>
