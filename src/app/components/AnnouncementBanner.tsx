@@ -85,50 +85,53 @@ const AnnouncementBanner = () => {
 				style={{ pointerEvents: status === "open" ? "auto" : "none" }}
 				className="fixed inset-0 m-auto h-fit z-[60] w-[calc(100vw-2rem)] max-w-xl max-h-[calc(100vh-2rem)] overflow-y-auto"
 			>
-				<div className="relative overflow-hidden rounded-2xl bg-[#232c39] text-white shadow-2xl ring-1 ring-white/10">
-					<div className="absolute inset-y-0 left-0 w-1.5 bg-tertiary-green" />
-					<div className="flex items-start gap-4 p-5 pl-7">
-						<div className="shrink-0 flex h-11 w-11 items-center justify-center rounded-full bg-amber-400 text-[#232c39]">
-							<FaBullhorn size={20} />
-						</div>
-						<div className="flex-1 min-w-0">
-							<p className="text-xs font-semibold uppercase tracking-wider text-tertiary-green">
-								{announcement.tag}
-							</p>
-							<h3 className="mt-0.5 text-lg font-bold leading-snug">
-								{announcement.title}
-							</h3>
-							<p className="mt-1 text-sm text-white/80">{announcement.message}</p>
-							<ol className="mt-4 list-decimal space-y-3 pl-5 text-sm leading-relaxed text-white/90 marker:text-tertiary-green">
-								{announcement.rules.map((r) => (
-									<li key={r}>{r}</li>
-								))}
-							</ol>
-							<div className="mt-5 flex flex-wrap gap-2">
-								{announcement.links.map((l, i) => (
-									<Link
-										key={l.href}
-										href={l.href}
-										{...(l.download ? { download: true } : {})}
-										className={
-											i === 0
-												? "rounded-md bg-primary-green px-4 py-2 text-sm font-medium text-white hover:brightness-110 transition"
-												: "rounded-md border border-white/30 px-4 py-2 text-sm font-medium text-white hover:border-tertiary-green hover:text-tertiary-green transition"
-										}
-									>
-										{l.label}
-									</Link>
-								))}
+				<div className="relative overflow-hidden rounded-2xl bg-white text-[#1c2635] shadow-2xl ring-1 ring-black/5">
+					<div className="absolute inset-y-0 left-0 w-1.5 bg-primary-green" />
+					<div className="p-5 pl-7 sm:pl-8">
+						{/* Icon, title and close share one compact row so the card stays readable on narrow phones. */}
+						<div className="flex items-start gap-3">
+							<div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-amber-400 text-[#1c2635]">
+								<FaBullhorn size={18} />
 							</div>
+							<div className="flex-1 min-w-0 pt-0.5">
+								<p className="text-xs font-semibold uppercase tracking-wider text-primary-green">
+									{announcement.tag}
+								</p>
+								<h3 className="mt-0.5 text-base sm:text-lg font-bold leading-snug">
+									{announcement.title}
+								</h3>
+							</div>
+							<button
+								type="button"
+								aria-label="Close announcement"
+								onClick={handleClose}
+								className="-mt-1 -mr-1 shrink-0 rounded-full p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 transition"
+							>
+								<FiX size={20} />
+							</button>
 						</div>
-						<button
-							type="button"
-							aria-label="Close announcement"
-							onClick={handleClose}
-							className="shrink-0 rounded-full p-1.5 text-white/70 hover:bg-white/10 hover:text-white transition"
-						>
-							<FiX size={20} />
-						</button>
+						<p className="mt-3 text-sm text-neutral-600">{announcement.message}</p>
+						<ol className="mt-3 list-decimal space-y-2.5 pl-5 text-sm leading-relaxed text-neutral-700 marker:text-primary-green marker:font-semibold">
+							{announcement.rules.map((r) => (
+								<li key={r}>{r}</li>
+							))}
+						</ol>
+						<div className="mt-5 flex flex-wrap gap-2">
+							{announcement.links.map((l, i) => (
+								<Link
+									key={l.href}
+									href={l.href}
+									{...(l.download ? { download: true } : {})}
+									className={
+										i === 0
+											? "rounded-md bg-primary-green px-4 py-2 text-sm font-medium text-white hover:brightness-110 transition"
+											: "rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:border-primary-green hover:text-primary-green transition"
+									}
+								>
+									{l.label}
+								</Link>
+							))}
+						</div>
 					</div>
 				</div>
 			</motion.div>
