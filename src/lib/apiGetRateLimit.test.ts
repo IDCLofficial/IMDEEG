@@ -37,15 +37,15 @@ test("general GET rate limit blocks the 1001st request from an IP", async () => 
 
 	const response = await checkApiGetRateLimit(request);
 	assert.equal(response?.status, 429);
-	assert.equal(response?.headers.get("Retry-After"), "600");
+	assert.equal(response?.headers.get("Retry-After"), "300");
 });
 
-test("NIN lookup rate limit blocks the thirteenth query for a normalized NIN", async () => {
+test("NIN lookup rate limit blocks the 101st query for a normalized NIN", async () => {
 	const request = new Request("https://example.test/api/registration/nin-status", {
 		headers: { "x-forwarded-for": "198.51.100.220" },
 	});
 
-	for (let attempt = 0; attempt < 12; attempt += 1) {
+	for (let attempt = 0; attempt < 100; attempt += 1) {
 		assert.equal(await checkNinGetRateLimit(request, "12345678901"), null);
 	}
 
