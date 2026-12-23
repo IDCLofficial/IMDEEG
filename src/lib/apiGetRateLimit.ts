@@ -7,7 +7,7 @@ import {
 
 // Shared networks (exam halls, venues) put many candidates behind one IP, so the
 // per-IP ceilings are deliberately generous; the per-NIN limit still blunts probing.
-const GENERAL_LIMIT = 1000;
+const GENERAL_LIMIT = 10_000;
 const GENERAL_WINDOW_MS = 5 * 60_000;
 const NIN_IP_LIMIT = 1000;
 const NIN_IP_WINDOW_MS = 5 * 60_000;
