@@ -14,7 +14,7 @@ type Session = {
 	closesAt: string;
 };
 
-type Details = { name: string; course: string; stream: string | null; batch: string | null; sessions: Session[] };
+type Details = { name: string; course: string; stream: string | null; batch: string | null; rewrite?: boolean; sessions: Session[] };
 
 type Result =
 	| null
@@ -188,14 +188,15 @@ export function ExamNinForm() {
 			? details.batch
 			: details.sessions.some((x) => x.batch)
 				? "Not yet assigned"
-				: "No batch for this course";
+				: null;
+		const isRewrite = !!details.rewrite;
 
 		let status: { tone: "green" | "amber"; title: string; body: string };
 		if (open) {
 			const stillWithinWindow = t < +new Date(open.closesAt);
 			status = {
 				tone: "green",
-				title: "Your exam is open",
+				title: isRewrite ? "Your rewrite exam is open" : "Your exam is open",
 				body: stillWithinWindow
 					? `You can enter now. The exam closes at ${open.time.split(" to ")[1]}.`
 					: "You can still enter now.",
@@ -205,7 +206,13 @@ export function ExamNinForm() {
 			const today = watDay(t) === watDay(+new Date(upcoming.opensAt));
 			status = {
 				tone: "amber",
-				title: today ? "Your exam starts later today" : "Your exam is not today",
+				title: today
+					? isRewrite
+						? "Your rewrite exam starts later today"
+						: "Your exam starts later today"
+					: isRewrite
+						? "Your rewrite exam is not today"
+						: "Your exam is not today",
 				body: today
 					? `Your exam starts at ${upcoming.time.split(" to ")[0]} today. Please come back to this page then.`
 					: `Your exam holds on ${upcoming.day}, ${upcoming.time}. Please come back to this page on that day.`,
@@ -229,21 +236,41 @@ export function ExamNinForm() {
 					</button>
 				</div>
 
+				{isRewrite && (
+					<div
+						role="status"
+						className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+					>
+						<p className="font-bold">Rewrite (make-up) exam</p>
+						<p className="mt-1">
+							You have been scheduled for a rewrite. This is your make-up exam — it holds on{" "}
+							<strong>
+								{details.sessions[0]?.day}, {details.sessions[0]?.time}
+							</strong>
+							. Come back to this page at that time and click <strong>Enter Exam</strong>.
+						</p>
+					</div>
+				)}
+
 				<div>
 					<h2 className="text-xl font-bold text-[#1e1e1e]">
 						{greeting(t)}
 						{details.name ? `, ${titleCase(details.name)}` : ""} 👋
 					</h2>
-					<p className="mt-1 text-sm text-gray-600">Here are your exam details.</p>
+					<p className="mt-1 text-sm text-gray-600">
+						{isRewrite ? "Here are your rewrite exam details." : "Here are your exam details."}
+					</p>
 					<dl className="mt-3 divide-y divide-gray-200 rounded-lg border border-gray-200 text-sm">
 						<div className="flex justify-between gap-4 p-3">
 							<dt className="text-gray-600">Course</dt>
 							<dd className="text-right font-semibold">{details.course}</dd>
 						</div>
-						<div className="flex justify-between gap-4 p-3">
-							<dt className="text-gray-600">Batch</dt>
-							<dd className="text-right font-semibold">{batchText}</dd>
-						</div>
+						{batchText && (
+							<div className="flex justify-between gap-4 p-3">
+								<dt className="text-gray-600">Batch</dt>
+								<dd className="text-right font-semibold">{batchText}</dd>
+							</div>
+						)}
 						<div className="flex justify-between gap-4 p-3">
 							<dt className="text-gray-600">Exam day and time</dt>
 							<dd className="space-y-1 text-right font-semibold">

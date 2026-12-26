@@ -180,6 +180,7 @@ export async function POST(req: Request) {
 					course,
 					stream: null,
 					batch: null,
+					rewrite: true,
 					sessions: [
 						{
 							day: dayLabel(REWRITE_SESSION.date),
