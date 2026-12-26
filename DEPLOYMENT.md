@@ -171,6 +171,25 @@ before the next scheduled invocation. Check the function logs for the
 `rowCount` and `snapshotId` response; a failed run leaves the previous active
 snapshot in place.
 
+### Rewrite (retake) candidates
+
+Candidates eligible for a rewrite get a single retake session on 28 December
+2026, 10:00–10:30 WAT, instead of the original timetable. Their NIN list is
+stored encrypted at `data/rewrite-nins.enc` (AES-256-GCM); no plaintext NINs
+are committed.
+
+- `REWRITE_NIN_KEY` — 32-byte hex decryption key. Required in Vercel and
+  `.env.local`. Without it the list cannot load and rewrite candidates are not
+  recognised (they would fall through to the original timetable path).
+- Regenerate the encrypted file after a list change:
+  `node --env-file-if-exists=.env.local scripts/generate-rewrite-nins.mjs <input.csv>`
+  (input CSV must have a `NIN` column).
+- Rewrite exam links use `EXAM_REWRITE_LINK_<COURSE>[_<STREAM>]` (same naming
+  rules as `EXAM_LINK_*`, e.g. `EXAM_REWRITE_LINK_AI_CONTENT_CREATION_1`).
+  A course with no variable set has no rewrite link yet; candidates then see
+  the existing "link not available yet" message. Adding or changing these
+  variables requires a redeploy.
+
 Bulk seed/import/export commands are operational jobs, not request handlers.
 Run at most one at a time during database pressure and prefer dry runs first.
 The application does not currently provide a durable background job queue, so

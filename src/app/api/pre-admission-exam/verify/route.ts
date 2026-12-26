@@ -3,6 +3,7 @@ import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, batchLabel, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import { recordGateOutcome } from "@/lib/gateMetrics";
 import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
+import { isRewriteCandidate, rewriteLinkFor, rewriteSlotWindow, REWRITE_SESSION } from "@/lib/rewriteCandidates";
 import { listRegistrations } from "@/lib/registrationStore";
 import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
@@ -151,10 +152,52 @@ export async function POST(req: Request) {
 			});
 		}
 
+		const now = new Date();
+
+		// Rewrite candidates see a single retake session (Dec 28) instead of the
+		// original timetable, with their own EXAM_REWRITE_LINK_* env links.
+		if (isRewriteCandidate(nin)) {
+			const { opensAt, closesAt } = rewriteSlotWindow();
+			const rewriteStream = String(candidate.course_stream ?? "").trim() || undefined;
+
+			if (input.action === "enter") {
+				// Lenient like the main gate: once the window has opened it stays open.
+				if (now < opensAt) {
+					return respond(
+						{ ok: false, code: "not_open", message: "Your exam is not open right now." },
+						{ status: 409 },
+					);
+				}
+				return respond({ ok: true, code: "entered", url: rewriteLinkFor(course, rewriteStream) });
+			}
+
+			return respond({
+				ok: true,
+				code: "details",
+				serverNow: now.toISOString(),
+				details: {
+					name: displayName(candidate.full_name),
+					course,
+					stream: null,
+					batch: null,
+					sessions: [
+						{
+							day: dayLabel(REWRITE_SESSION.date),
+							slot: SLOTS[REWRITE_SESSION.slot].label,
+							time: `${to12h(REWRITE_SESSION.start)} to ${to12h(REWRITE_SESSION.end)}`,
+							stream: null,
+							batch: null,
+							opensAt: opensAt.toISOString(),
+							closesAt: closesAt.toISOString(),
+						},
+					],
+				},
+			});
+		}
+
 		// Streams only apply to courses the timetable batches (Graphic Design, Video & Photo Editing).
 		const isBatchedCourse = entriesForCourse(course).some((e) => e.stream);
 		const stream = isBatchedCourse ? String(candidate.course_stream ?? "").trim() || undefined : undefined;
-		const now = new Date();
 		const access = getExamAccess(course, { stream, now });
 
 		// Action "enter": release the exam link, only if this candidate's exam is open right now.
