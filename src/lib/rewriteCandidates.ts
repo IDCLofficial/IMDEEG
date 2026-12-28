@@ -93,6 +93,11 @@ export function rewriteSlotWindow(): { opensAt: Date; closesAt: Date } {
 	};
 }
 
+/** After this moment the gate UI swaps Enter Exam for the check-result CTA (18:00 WAT on rewrite day). */
+export function rewriteCongratsAt(): Date {
+	return new Date(`${REWRITE_SESSION.date}T18:00:00${UTC_OFFSET}`);
+}
+
 export function rewriteLinkEnvName(course: Course, stream?: string): string {
 	const base = course
 		.toUpperCase()

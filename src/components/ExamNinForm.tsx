@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 const NIN_LENGTH = 11;
+const RESULT_URL = "https://idcl-form-ninja-rho.vercel.app/check-result";
 
 type Session = {
 	day: string;
@@ -14,7 +15,7 @@ type Session = {
 	closesAt: string;
 };
 
-type Details = { name: string; course: string; stream: string | null; batch: string | null; rewrite?: boolean; sessions: Session[] };
+type Details = { name: string; course: string; stream: string | null; batch: string | null; rewrite?: boolean; congratsAt?: string; sessions: Session[] };
 
 type Result =
 	| null
@@ -190,9 +191,28 @@ export function ExamNinForm() {
 				? "Not yet assigned"
 				: null;
 		const isRewrite = !!details.rewrite;
+		// WAT (UTC+1) calendar helpers.
+		const watDay = (ms: number) => new Date(ms + 3600000).toISOString().slice(0, 10);
+		const endOfWatDay = (ms: number) => +new Date(`${watDay(ms)}T23:59:59.999+01:00`);
+		// Exam day over → congratulations + check-result CTA instead of Enter Exam.
+		// Rewrite candidates use the server-sent 18:00 WAT cut-off; everyone else
+		// flips once their exam date (WAT) has ended.
+		const congratsAtMs = details.congratsAt
+			? +new Date(details.congratsAt)
+			: open
+				? endOfWatDay(+new Date(open.opensAt))
+				: Number.NaN;
+		// Only flip to congrats once nothing is upcoming (guards multi-session courses).
+		const congrats = !!open && !upcoming && t >= congratsAtMs;
 
 		let status: { tone: "green" | "amber"; title: string; body: string };
-		if (open) {
+		if (congrats && open) {
+			status = {
+				tone: "green",
+				title: "Congratulations on your exam!",
+				body: `Your exam was on ${open.day}. Check your result below.`,
+			};
+		} else if (open) {
 			const stillWithinWindow = t < +new Date(open.closesAt);
 			status = {
 				tone: "green",
@@ -202,7 +222,6 @@ export function ExamNinForm() {
 					: "You can still enter now.",
 			};
 		} else if (upcoming) {
-			const watDay = (ms: number) => new Date(ms + 3600000).toISOString().slice(0, 10);
 			const today = watDay(t) === watDay(+new Date(upcoming.opensAt));
 			status = {
 				tone: "amber",
@@ -236,7 +255,7 @@ export function ExamNinForm() {
 					</button>
 				</div>
 
-				{isRewrite && (
+				{isRewrite && !congrats && (
 					<div
 						role="status"
 						className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
@@ -295,14 +314,25 @@ export function ExamNinForm() {
 					<p className="mt-1">{status.body}</p>
 				</div>
 
-				<button
-					type="button"
-					onClick={enterExam}
-					disabled={!open || loading || entered}
-					className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
-				>
-					{loading ? "Checking…" : "Enter Exam"}
-				</button>
+				{congrats ? (
+					<a
+						href={RESULT_URL}
+						target="_blank"
+						rel="noopener noreferrer"
+						className={`${buttonClass} block text-center`}
+					>
+						Check your result
+					</a>
+				) : (
+					<button
+						type="button"
+						onClick={enterExam}
+						disabled={!open || loading || entered}
+						className={`${buttonClass} disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:opacity-100`}
+					>
+						{loading ? "Checking…" : "Enter Exam"}
+					</button>
+				)}
 
 				{entered && (
 					<p role="status" className="rounded-lg border border-primary-green/40 bg-primary-green/10 p-4 text-sm text-gray-800">

@@ -3,7 +3,7 @@ import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, batchLabel, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import { recordGateOutcome } from "@/lib/gateMetrics";
 import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
-import { isRewriteCandidate, rewriteLinkFor, rewriteSlotWindow, REWRITE_SESSION } from "@/lib/rewriteCandidates";
+import { isRewriteCandidate, rewriteCongratsAt, rewriteLinkFor, rewriteSlotWindow, REWRITE_SESSION } from "@/lib/rewriteCandidates";
 import { listRegistrations } from "@/lib/registrationStore";
 import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
@@ -159,6 +159,8 @@ export async function POST(req: Request) {
 		if (isRewriteCandidate(nin)) {
 			const { opensAt, closesAt } = rewriteSlotWindow();
 			const rewriteStream = String(candidate.course_stream ?? "").trim() || undefined;
+			// After this moment the UI swaps Enter Exam for the check-result CTA (18:00 WAT).
+			const congratsAt = rewriteCongratsAt().toISOString();
 
 			if (input.action === "enter") {
 				// Lenient like the main gate: once the window has opened it stays open.
@@ -181,6 +183,7 @@ export async function POST(req: Request) {
 					stream: null,
 					batch: null,
 					rewrite: true,
+					congratsAt,
 					sessions: [
 						{
 							day: dayLabel(REWRITE_SESSION.date),
