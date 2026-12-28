@@ -15,7 +15,16 @@ type Session = {
 	closesAt: string;
 };
 
-type Details = { name: string; course: string; stream: string | null; batch: string | null; rewrite?: boolean; congratsAt?: string; sessions: Session[] };
+type Details = {
+	name: string;
+	course: string;
+	stream: string | null;
+	batch: string | null;
+	rewrite?: boolean;
+	rewriteReason?: "scheduled" | "missed";
+	congratsAt?: string;
+	sessions: Session[];
+};
 
 type Result =
 	| null
@@ -255,7 +264,7 @@ export function ExamNinForm() {
 					</button>
 				</div>
 
-				{isRewrite && !congrats && (
+				{isRewrite && !congrats && details.rewriteReason !== "missed" && (
 					<div
 						role="status"
 						className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
@@ -267,6 +276,22 @@ export function ExamNinForm() {
 								{details.sessions[0]?.day}, {details.sessions[0]?.time}
 							</strong>
 							. Come back to this page at that time and click <strong>Enter Exam</strong>.
+						</p>
+					</div>
+				)}
+				{isRewrite && !congrats && details.rewriteReason === "missed" && (
+					<div
+						role="status"
+						className="rounded-lg border border-blue-300 bg-blue-50 p-4 text-sm text-blue-900"
+					>
+						<p className="font-bold">You missed your exam day</p>
+						<p className="mt-1">
+							You didn&apos;t sit your exam on your scheduled day, so you qualify for a rewrite.
+							Your make-up exam holds today,{" "}
+							<strong>
+								{details.sessions[0]?.day}, {details.sessions[0]?.time}
+							</strong>
+							.
 						</p>
 					</div>
 				)}

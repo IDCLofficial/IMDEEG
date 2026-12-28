@@ -3,7 +3,7 @@ import { examLinkFor } from "@/lib/examLinks";
 import { SLOTS, batchLabel, entriesForCourse, entryTimes, getExamAccess, resolveCourse, slotWindow } from "@/lib/examTimetable";
 import { recordGateOutcome } from "@/lib/gateMetrics";
 import { EXAM_NIN_TTL_MS, examNinKey } from "@/lib/redisRegistrationSync";
-import { isRewriteCandidate, rewriteCongratsAt, rewriteLinkFor, rewriteSlotWindow, REWRITE_SESSION } from "@/lib/rewriteCandidates";
+import { isRewriteCandidate, rewriteCongratsAt, rewriteLinkFor, rewriteSlotWindow, wasScheduledRewrite, REWRITE_SESSION } from "@/lib/rewriteCandidates";
 import { listRegistrations } from "@/lib/registrationStore";
 import { getSharedJsonCache, getSharedRedisValue, setSharedJsonCache, setSharedRedisValue } from "@/lib/sharedRedis";
 
@@ -156,6 +156,8 @@ export async function POST(req: Request) {
 
 		// Rewrite candidates see a single retake session (Dec 28) instead of the
 		// original timetable, with their own EXAM_REWRITE_LINK_* env links.
+		// Everyone who has NOT written their exam is rewrite-eligible (missed
+		// exam day); the can-rewrite list only picks which notice the UI shows.
 		if (isRewriteCandidate(nin)) {
 			const { opensAt, closesAt } = rewriteSlotWindow();
 			const rewriteStream = String(candidate.course_stream ?? "").trim() || undefined;
@@ -183,6 +185,7 @@ export async function POST(req: Request) {
 					stream: null,
 					batch: null,
 					rewrite: true,
+					rewriteReason: wasScheduledRewrite(nin) ? "scheduled" : "missed",
 					congratsAt,
 					sessions: [
 						{

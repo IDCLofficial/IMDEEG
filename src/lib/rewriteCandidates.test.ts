@@ -6,11 +6,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 import {
+	hasWrittenExam,
 	isRewriteCandidate,
 	resetRewriteCacheForTests,
 	rewriteLinkEnvName,
 	rewriteLinkFor,
 	rewriteSlotWindow,
+	wasScheduledRewrite,
 	REWRITE_SESSION,
 } from "./rewriteCandidates";
 
@@ -36,8 +38,7 @@ afterEach(() => {
 	resetRewriteCacheForTests();
 });
 
-/** Build an encrypted fixture under cwd/data/rewrite-nins.enc and chdir there. */
-function useEncFixture(nins: string[], keyHex: string) {
+function encryptNins(nins: string[], keyHex: string): string {
 	const key = Buffer.from(keyHex, "hex");
 	const iv = randomBytes(12);
 	const cipher = createCipheriv("aes-256-gcm", key, iv);
@@ -49,27 +50,73 @@ function useEncFixture(nins: string[], keyHex: string) {
 		tag: cipher.getAuthTag().toString("base64"),
 		data: data.toString("base64"),
 	};
+	return `${JSON.stringify(payload)}\n`;
+}
+
+/** Build encrypted fixtures under cwd/data/ and chdir there. */
+function useEncFixture(
+	files: { hasWritten?: string[]; scheduled?: string[] },
+	keyHex: string,
+) {
 	const cwd = mkdtempSync(join(tmpdir(), "rewrite-cwd-"));
 	mkdirSync(join(cwd, "data"), { recursive: true });
-	writeFileSync(join(cwd, "data", "rewrite-nins.enc"), `${JSON.stringify(payload)}\n`, "utf8");
+	if (files.hasWritten) {
+		writeFileSync(join(cwd, "data", "has-written-nins.enc"), encryptNins(files.hasWritten, keyHex), "utf8");
+	}
+	if (files.scheduled) {
+		writeFileSync(join(cwd, "data", "rewrite-nins.enc"), encryptNins(files.scheduled, keyHex), "utf8");
+	}
 	process.chdir(cwd);
 	process.env.REWRITE_NIN_KEY = keyHex;
 	resetRewriteCacheForTests();
 }
 
-test("isRewriteCandidate matches NINs from the encrypted list", () => {
-	useEncFixture(["42405780060", "74206930772"], randomBytes(32).toString("hex"));
+test("has-written NINs are not rewrite-eligible; everyone else is", () => {
+	const key = randomBytes(32).toString("hex");
+	useEncFixture({ hasWritten: ["42405780060", "74206930772"] }, key);
 
-	assert.equal(isRewriteCandidate("42405780060"), true);
-	assert.equal(isRewriteCandidate("74206930772"), true);
-	assert.equal(isRewriteCandidate("99999999999"), false);
+	assert.equal(hasWrittenExam("42405780060"), true);
+	assert.equal(isRewriteCandidate("42405780060"), false);
+	assert.equal(isRewriteCandidate("74206930772"), false);
+
+	// Neither list → missed exam day → rewrite-eligible.
+	assert.equal(hasWrittenExam("99999999999"), false);
+	assert.equal(isRewriteCandidate("99999999999"), true);
+	assert.equal(wasScheduledRewrite("99999999999"), false);
+
 	assert.equal(isRewriteCandidate(""), false);
 });
 
-test("isRewriteCandidate is false without REWRITE_NIN_KEY", () => {
+test("can-rewrite list marks the scheduled reason but still allows rewrite", () => {
+	const key = randomBytes(32).toString("hex");
+	useEncFixture({ hasWritten: ["11111111111"], scheduled: ["74206930772"] }, key);
+
+	assert.equal(isRewriteCandidate("74206930772"), true);
+	assert.equal(wasScheduledRewrite("74206930772"), true);
+	assert.equal(hasWrittenExam("74206930772"), false);
+
+	// Has-written wins over any other list membership.
+	assert.equal(wasScheduledRewrite("11111111111"), false);
+	assert.equal(isRewriteCandidate("11111111111"), false);
+});
+
+test("leading zero is repaired in both directions", () => {
+	const key = randomBytes(32).toString("hex");
+	useEncFixture({ hasWritten: ["04240578006"], scheduled: ["07420693077"] }, key);
+
+	assert.equal(hasWrittenExam("4240578006"), true);
+	assert.equal(isRewriteCandidate("4240578006"), false);
+	assert.equal(wasScheduledRewrite("7420693077"), true);
+});
+
+test("isRewriteCandidate fails closed without REWRITE_NIN_KEY", () => {
+	useEncFixture({ hasWritten: ["42405780060"] }, randomBytes(32).toString("hex"));
 	delete process.env.REWRITE_NIN_KEY;
 	resetRewriteCacheForTests();
-	assert.equal(isRewriteCandidate("42405780060"), false);
+
+	assert.equal(isRewriteCandidate("99999999999"), false);
+	assert.equal(hasWrittenExam("42405780060"), false);
+	assert.equal(wasScheduledRewrite("74206930772"), false);
 });
 
 test("rewrite session is Dec 28 10:00-10:30 WAT", () => {

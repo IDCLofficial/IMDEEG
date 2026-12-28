@@ -173,17 +173,26 @@ snapshot in place.
 
 ### Rewrite (retake) candidates
 
-Candidates eligible for a rewrite get a single retake session on 28 December
-2026, 10:00–10:30 WAT, instead of the original timetable. Their NIN list is
-stored encrypted at `data/rewrite-nins.enc` (AES-256-GCM); no plaintext NINs
-are committed.
+Rewrite gate rule (checked after registration/verification):
 
-- `REWRITE_NIN_KEY` — 32-byte hex decryption key. Required in Vercel and
-  `.env.local`. Without it the list cannot load and rewrite candidates are not
-  recognised (they would fall through to the original timetable path).
-- Regenerate the encrypted file after a list change:
-  `node --env-file-if-exists=.env.local scripts/generate-rewrite-nins.mjs <input.csv>`
-  (input CSV must have a `NIN` column).
+- **has written** — NIN in `data/has-written-nins.enc` (AES-256-GCM): already
+  sat the exam, keeps the original timetable path (which ends in the
+  congratulations + check-result CTA once their exam day is over).
+- **can rewrite** — NIN in `data/rewrite-nins.enc`: rewrite-eligible, UI shows
+  the amber "You have been scheduled for a rewrite" notice.
+- **else** — any other registered candidate (missed exam day): also
+  rewrite-eligible, UI shows the blue "You missed your exam day" notice.
+
+Both lists are stored encrypted; no plaintext NINs are committed. Rewrite
+candidates get a single retake session on 28 December 2026, 10:00–10:30 WAT.
+
+- `REWRITE_NIN_KEY` — 32-byte hex decryption key shared by both files.
+  Required in Vercel and `.env.local`. Without it neither list loads and the
+  gate fails closed (nobody is rewrite-eligible; everyone stays on the
+  original timetable path).
+- Regenerate after a list change (input CSV must have a `NIN` column):
+  - `node --env-file-if-exists=.env.local scripts/generate-rewrite-nins.mjs <has-written.csv> data/has-written-nins.enc`
+  - `node --env-file-if-exists=.env.local scripts/generate-rewrite-nins.mjs <can-rewrite.csv> data/rewrite-nins.enc`
 - Rewrite exam links use `EXAM_REWRITE_LINK_<COURSE>[_<STREAM>]` (same naming
   rules as `EXAM_LINK_*`, e.g. `EXAM_REWRITE_LINK_AI_CONTENT_CREATION_1`).
   A course with no variable set has no rewrite link yet; candidates then see
