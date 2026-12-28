@@ -24,7 +24,7 @@ export default async function Home() {
   return (
     <div className="h-screen w-full">
       <Chatbot />
-      <AnnouncementBanner />
+      {/* <AnnouncementBanner /> */}
       <Hero
         title="Imo State Ministry of Digital Economy and eGovernment" 
         caption="Driving Digital Transformation" 
